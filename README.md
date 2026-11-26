@@ -1,4 +1,4 @@
-# F-4E Phantom II Mod for Nuclear Option
+# F-4E Phantom II Mod for Nuclear Option (AI assist)
 
 > **Status:** Work in Progress (v1.3.5)  
 > Adds the iconic **McDonnell Douglas F-4E Phantom II** to *Nuclear Option* with a custom 3D exterior & cockpit, twin J79 afterburning turbojets, backseat WSO crew systems, advanced cockpit/airframe damage, and a working 1970s cockpit cassette player.
