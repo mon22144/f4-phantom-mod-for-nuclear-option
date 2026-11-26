@@ -42,8 +42,7 @@
 
 ### Optional Mod Compatibility
 - **Blueprinter** *(soft dependency)*
-- **AGM-12 Bullpup MCLOS** *(soft dependency)*
-- **Analog 35mm SLR Camera** *(soft interop — hides WSO HUD while viewfinder is raised)*
+
 
 ---
 
@@ -94,5 +93,6 @@ All keybinds are customizable in the BepInEx config.
 
 ## Credits
 - **Mod Author:** mon22144 *(built with AI assistance)*
-- **Gear Animation, Wing Slats & Wing Vapor:** *(credit your contributor here)*
-- **Nuclear Option** by Shockfront Studios
+- **play tester:** AWACS-Lua . Epsilon-11 . Phantom . someweeb1903 . nurdvevo
+- **Gear Animation, Wing Slats & Wing Vapor:** *NURD*
+
