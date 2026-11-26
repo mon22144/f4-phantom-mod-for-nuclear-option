@@ -22,7 +22,7 @@
 ### Backseat WSO Crew & Tactical Systems
 - **Dynamic Voiced WSO:** mood-reactive intercom callouts (*Calm / Tense / Panicked / Wounded*) with live stress meter, 1970s ICS radio filter, subtitles, and custom voice-pack support.
 - **Smart Defensive Officer:** WSO automatically deploys timed IR flare bursts and radar jammer pulses against closing threats.
-- **AN/ASQ-91 / LABS Auto-Pickle Computer:** drag-compensated CCRP / toss-bombing steering cue and automatic ordnance release on locked ground targets.
+- **LABS Auto-Pickle Computer:** drag-compensated CCRP / toss-bombing steering cue and automatic ordnance release on locked ground targets.
 - **Independent WSO Ejection:** your WSO can blow the rear canopy and eject independently if fatally crippled (or on command), leaving you flying solo without WSO systems.
 
 ### Advanced Damage System
