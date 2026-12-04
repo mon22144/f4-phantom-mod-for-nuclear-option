@@ -1,0 +1,26 @@
+# Authentic F-4 Cockpit Material Definition
+
+newmtl F4E_Phantom_Material
+Ka 1.0 1.0 1.0
+Kd 1.0 1.0 1.0
+Ks 0.3 0.3 0.3
+Ns 30.0
+map_Kd f4e_c.jpg
+bump f4e_n.jpg
+d 1.0
+
+newmtl Cockpit_Bezel
+Ka 0.12 0.13 0.14
+Kd 0.18 0.19 0.20
+Ks 0.25 0.25 0.25
+Ns 40.0
+d 1.0
+
+newmtl NuclearOption_MFD_Display
+Ka 0.02 0.05 0.03
+Kd 0.05 0.15 0.08
+Ks 0.60 0.60 0.60
+Ke 0.02 0.08 0.04
+Ns 90.0
+d 1.0
+

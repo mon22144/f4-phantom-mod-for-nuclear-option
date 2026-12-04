@@ -1,0 +1,117 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>F4PhantomMod</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <GameDir Condition="'$(GameDir)' == ''">F:\SteamLibrary\steamapps\common\Nuclear Option</GameDir>
+    <Managed>$(GameDir)\NuclearOption_Data\Managed</Managed>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Managed)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.AnimationModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.ParticleSystemModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.UnityWebRequestModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.UnityWebRequestAudioModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(Managed)\UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.RenderPipelines.Universal.Runtime.dll" Private="false" />
+    <Reference Include="$(Managed)\Mirage.dll" Private="false" />
+    <Reference Include="$(Managed)\UniTask.dll" Private="false" />
+    <Reference Include="$(Managed)\Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\BepInEx.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\0Harmony.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="f4e_phantom.obj" />
+    <EmbeddedResource Include="f4e_canopy.obj" />
+    <EmbeddedResource Include="f4e_stab_l.obj" />
+    <EmbeddedResource Include="f4e_stab_r.obj" />
+    <EmbeddedResource Include="f4e_rudder.obj" />
+    <EmbeddedResource Include="f4e_aileron_l.obj" />
+    <EmbeddedResource Include="f4e_aileron_r.obj" />
+    <EmbeddedResource Include="f4e_flap_l.obj" />
+    <EmbeddedResource Include="f4e_flap_r.obj" />
+    <EmbeddedResource Include="f4e_airbrake_l.obj" />
+    <EmbeddedResource Include="f4e_airbrake_r.obj" />
+    <EmbeddedResource Include="f4e_airbrake.png" />
+    <EmbeddedResource Include="f4e_airbrake_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_panel.png" />
+    <EmbeddedResource Include="f4e_cockpit_panel_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_arch.png" />
+    <EmbeddedResource Include="f4e_cockpit_arch_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_tub.png" />
+    <EmbeddedResource Include="f4e_cockpit_tub_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_side.png" />
+    <EmbeddedResource Include="f4e_cockpit_side_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_seat.png" />
+    <EmbeddedResource Include="f4e_cockpit_seat_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_glare.png" />
+    <EmbeddedResource Include="f4e_cockpit_glare_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_controls.png" />
+    <EmbeddedResource Include="f4e_cockpit_controls_n.png" />
+    <EmbeddedResource Include="f4e_cockpit_gauges.png" />
+    <EmbeddedResource Include="f4e_cockpit_rwr.png" />
+    <EmbeddedResource Include="f4e_damage_internal.png" />
+    <EmbeddedResource Include="f4e_damage_internal_n.png" />
+    <EmbeddedResource Include="f4e_skin_dmg_b.png" />
+    <EmbeddedResource Include="f4e_skin_dmg_n.png" />
+    <EmbeddedResource Include="f4e_dmg_cracks_atlas.png" />
+    <EmbeddedResource Include="f4e_dmg_blood_atlas.png" />
+    <EmbeddedResource Include="f4e_gear_nose.obj" />
+    <EmbeddedResource Include="f4e_gear_nose_strut.obj" />
+    <EmbeddedResource Include="f4e_wheel_nose.obj" />
+    <EmbeddedResource Include="f4e_gear_door_nose.obj" />
+    <EmbeddedResource Include="f4e_gear_main_l.obj" />
+    <EmbeddedResource Include="f4e_gear_main_l_strut.obj" />
+    <EmbeddedResource Include="f4e_wheel_main_l.obj" />
+    <EmbeddedResource Include="f4e_gear_main_r.obj" />
+    <EmbeddedResource Include="f4e_gear_main_r_strut.obj" />
+    <EmbeddedResource Include="f4e_wheel_main_r.obj" />
+    <EmbeddedResource Include="f4e_gear_door_l.obj" />
+    <EmbeddedResource Include="f4e_gear_door_r.obj" />
+    <EmbeddedResource Include="f4e_gear_up.obj" />
+    <EmbeddedResource Include="f4e_cockpit.obj" />
+    <EmbeddedResource Include="f4e_c.jpg" />
+    <EmbeddedResource Include="f4e_c_spectre.jpg" />
+    <EmbeddedResource Include="f4e_c_sj.png" />
+    <EmbeddedResource Include="f4e_c_grey.jpg" />
+    <EmbeddedResource Include="f4e_c_thunderbirds_4k.jpg" />
+    <EmbeddedResource Include="f4e_c_wtd61_4k.jpg" />
+    <EmbeddedResource Include="f4e_paintkit_base.png" />
+    <EmbeddedResource Include="f4e_uv_template.png" />
+    <EmbeddedResource Include="f4e_part_color_guide.png" />
+    <EmbeddedResource Include="f4e_alignment_grid.png" />
+    <EmbeddedResource Include="f4e_n.jpg" />
+    <EmbeddedResource Include="f4e_s.png" />
+    <EmbeddedResource Include="f4e_ao.png" />
+    <EmbeddedResource Include="f4e_icon.png" />
+    <EmbeddedResource Include="f4e_status.png" />
+    <EmbeddedResource Include="f4e_status_parts.png" />
+    <EmbeddedResource Include="f4e_frontProfile.png" />
+    <EmbeddedResource Include="f4e_afterburner_loop.wav" />
+    <EmbeddedResource Include="f4e_turbine_loop.wav" />
+    <EmbeddedResource Include="f4e_thrust_loop.wav" />
+    <EmbeddedResource Include="f4e_charm_photo.jpg" />
+    <EmbeddedResource Include="f4e_pavespike_c.png" />
+    <EmbeddedResource Include="f4e_pavespike_n.png" />
+    <EmbeddedResource Include="f4e_fire_sheet.png" />
+    <EmbeddedResource Include="f4e_smoke_sheet.png" />
+    <EmbeddedResource Include="f4e_torch_plume.png" />
+    <EmbeddedResource Include="intake-volume.bundle" LogicalName="F4PhantomMod.intake-volume.bundle" />
+    <EmbeddedResource Include="GearAssets\*.obj" LogicalName="F4PhantomMod.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="GearAssets\*.bin" LogicalName="F4PhantomMod.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="F4_WSO_Voices\**\*.wav" />
+    <EmbeddedResource Include="F4_WSO_Voices\**\*.ogg" />
+  </ItemGroup>
+</Project>

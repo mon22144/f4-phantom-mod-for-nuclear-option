@@ -1,0 +1,24 @@
+# Build outputs & compiled binaries (upload DLLs to GitHub Releases, not git source)
+bin/
+obj/
+*.dll
+*.pdb
+*.zip
+
+# Personal user media (never commit personal music or photos)
+F4Music/
+F4Photos/
+F4E_Liveries/
+
+# IDE / Editor caches
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Backups and temporary files
+*.bak
+*~
+*.log
