@@ -7,6 +7,33 @@ Custom McDonnell Douglas **F-4E Phantom II** aircraft mod for **Nuclear Option**
 - Custom-built interactive 3D front cockpit with analog gauges, AN/APQ-120 radar display, AN/ALR-46 RWR, AN/ASG-22 gunsight, backlit side consoles, rearview mirrors, cockpit battle damage, and rear-cockpit WSO voice & tactical callout system.
 - Cold War external systems including the AN/ASQ-153 Pave Spike targeting pod, fuel dump, catapult effects, custom liveries, and an optional cockpit cassette player.
 
+## Project Structure
+```text
+├── src/
+│   ├── Plugin.cs               # Main BepInEx plugin, cockpit & airframe assembly
+│   ├── Aero/                   # Aerodynamic & wing/intake vapor effects
+│   ├── Airframe/               # J79 exhaust/intake detail, slats, catapult & damage
+│   ├── Gear/                   # Landing gear articulation, bays, motion & wheel physics
+│   └── Systems/                # Cockpit damage, Cold War systems & WSO voices/tactics
+├── Assets/
+│   ├── Audio/
+│   │   ├── Engine/             # J79 turbine, thrust & afterburner loops
+│   │   └── F4_WSO_Voices/      # WSO voice callouts (calm, Tense, Panicked, Wounded)
+│   ├── Bundles/                # Unity AssetBundles (intake vapor volume)
+│   ├── Models/
+│   │   ├── Airframe/           # F-4E exterior, canopy, cockpit & control surface .obj meshes
+│   │   └── Gear/               # Landing gear, wheel, door & clearance geometry
+│   └── Textures/
+│       ├── Cockpit/            # Panels, gauges, consoles, glare shield, RWR & damage atlases
+│       ├── Effects/            # Fire, smoke & afterburner plume sprite sheets
+│       ├── Exterior/           # PBR normal, specular/metallic, 3D AO, airbrake & damage maps
+│       ├── Liveries/           # Built-in liveries & paintkit/UV templates
+│       └── UI/                 # Aircraft icons & damage status silhouettes
+├── F4PhantomMod.csproj
+├── CREDITS.txt
+└── LICENSE.txt
+```
+
 ## Installation (Players)
 1. Install **BepInEx 5** for Nuclear Option.
 2. Download `F4PhantomMod.dll` from the **Releases** page.
