@@ -4,7 +4,7 @@ Custom McDonnell Douglas **F-4E Phantom II** aircraft mod for **Nuclear Option**
 
 ## Features
 - Full 3D F-4E Phantom II airframe with PBR normal, specular/metallic, baked 3D ambient occlusion, articulated control surfaces, leading-edge slats, speedbrakes, tailhook, wing fold, and custom J79 exhaust & intake details.
-- Detailed interactive 3D front cockpit with analog gauges, AN/APQ-120 radar display, AN/ALR-46 RWR, AN/ASG-22 gunsight, backlit side consoles, rearview mirrors, cockpit battle damage, and rear-cockpit WSO voice & tactical callout system.
+- Custom-built interactive 3D front cockpit with analog gauges, AN/APQ-120 radar display, AN/ALR-46 RWR, AN/ASG-22 gunsight, backlit side consoles, rearview mirrors, cockpit battle damage, and rear-cockpit WSO voice & tactical callout system.
 - Cold War external systems including the AN/ASQ-153 Pave Spike targeting pod, fuel dump, catapult effects, custom liveries, and an optional cockpit cassette player.
 
 ## Installation (Players)
@@ -31,3 +31,11 @@ The compiled plugin will be generated at:
 ```text
 bin\Release\netstandard2.1\F4PhantomMod.dll
 ```
+
+## Credits & License
+- **Base 3D Exterior Model**: ["F-4 Phantom II - Fighter Jet - Free"](https://sketchfab.com/3d-models/f-4-phantom-ii-fighter-jet-free-f0b9ac8bdab149f3b75352a9f4f4e1c8) by [**bohmerang**](https://sketchfab.com/bohmerang) on Sketchfab, licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+  - *Modifications*: Adapted for Nuclear Option with separated articulated control surfaces, slats, airbrakes, tailhook, landing gear & wheel wells, custom-built front cockpit, repaired/upgraded PBR textures (normal, specular/metallic, baked AO), and additional liveries.
+- **Additional Credits**: Thanks to **NURD** for helping with the aerodynamic vapor effects, leading-edge slat animation, and landing gear animation.
+- **Custom Cockpit & Mod Code**: Custom 3D cockpit and Nuclear Option mod implementation by **molly** (`mon22144`).
+
+This project and its adapted 3D assets are distributed under **CC BY-NC-SA 4.0** (non-commercial use only). See [CREDITS.txt](CREDITS.txt) for full third-party attribution & change notes and [LICENSE.txt](LICENSE.txt) for the full license text (both are also embedded inside `F4PhantomMod.dll`).

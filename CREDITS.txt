@@ -1,0 +1,23 @@
+F-4E Phantom II Mod for Nuclear Option - third-party credits
+
+Base 3D exterior aircraft model - "F-4 Phantom II - Fighter Jet - Free" by bohmerang
+(https://sketchfab.com/bohmerang), downloaded from Sketchfab:
+https://sketchfab.com/3d-models/f-4-phantom-ii-fighter-jet-free-f0b9ac8bdab149f3b75352a9f4f4e1c8
+Licensed under Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+(CC BY-NC-SA 4.0), https://creativecommons.org/licenses/by-nc-sa/4.0/
+Changes: separated and rigged articulated control surfaces (stabilators, rudder, ailerons,
+flaps, leading-edge slats, airbrakes, tailhook, and landing gear), reconstructed wheel-well
+cavities and auxiliary intake doors, replaced the interior cockpit with a custom-built 3D
+cockpit, repaired exterior normal maps, built physically separated specular/metallic and
+baked 3D ambient occlusion maps, and added custom liveries and Cold War external systems.
+This adapted 3D model and derivative mod remain under CC BY-NC-SA 4.0 (see LICENSE.txt).
+
+Contributors & original work:
+- Custom 3D front cockpit, gauges, instruments, avionics, and plugin code by molly (mon22144).
+- Aerodynamic vapor effects, leading-edge slat animation, and landing gear animation made
+  with help from NURD.
+- Optional cockpit cassette player loads user-supplied audio from the local F4Music folder;
+  no third-party music is bundled in this repository or DLL.
+
+Runs on BepInEx 5 and Harmony.
+Nuclear Option is by Shockfront Studios. This mod is not affiliated with or endorsed by Shockfront Studios.
