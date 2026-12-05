@@ -8454,29 +8454,6 @@ namespace F4PhantomMod
             return false;
         }
 
-        public static bool IsExternalGunPod(WeaponMount m)
-        {
-            if (m == null || m.missileBay || m.turret || m.Cargo || m.Troops || m.GunAmmo)
-                return false;
-            if (m.info == null || !m.info.gun)
-                return false;
-            if (IsExcludedWeapon(m))
-                return false;
-
-            string key = m.jsonKey ?? "";
-            string nm  = m.name ?? "";
-            string mnm = m.mountName ?? "";
-
-            // Strictly ONLY the single authentic SUU-23/A 20mm GAU-4 Vulcan Gun Pod (no third-party or generic gun pods)
-            if (string.Equals(key, "SUU23A_20mm_GunPod", StringComparison.OrdinalIgnoreCase) ||
-                nm.IndexOf("SUU23", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                mnm.IndexOf("SUU-23", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
-            return false;
-        }
-
         public static bool IsExternalStoreMount(WeaponMount m)
         {
             if (m == null || m.missileBay || m.turret || m.Cargo || m.Troops || m.GunAmmo)
@@ -8484,13 +8461,8 @@ namespace F4PhantomMod
             if (IsExcludedWeapon(m))
                 return false; // Strictly exclude lasers, AT-145, ATP-1, and IRM-S1!
 
-            // Allow external gun pods (such as our SUU-23/A 20mm GAU-4 Gun Pod and modded gun pods),
-            // while still blocking internal fuselage/nose cannons!
-            if (IsExternalGunPod(m))
-                return true;
-
             if (m.info != null && m.info.gun)
-                return false; // Internal guns are only for Station 0!
+                return false; // Internal guns are only for Station 0 (no external gun pods)!
 
             string key = m.jsonKey ?? "";
             string nm  = m.name ?? "";
@@ -8644,8 +8616,6 @@ namespace F4PhantomMod
             if (IsAirToAirMissile(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsTargetingPod(m) || IsEcmPod(m))
                 return false;
 
-            if (IsExternalGunPod(m))
-                return true;
             if (IsNuclearStore(m) && m.ammo == 1)
                 return true;
             if (IsRocketPod(m) && m.ammo <= 21)
@@ -8664,8 +8634,8 @@ namespace F4PhantomMod
         {
             if (!IsExternalStoreMount(m)) return false;
             if (GetMountLoadedMass(m) > 1950f) return false;
-            if (IsNuclearStore(m) || IsEcmPod(m) || IsExternalGunPod(m))
-                return false; // Strictly NO gun pods on Inner Wing Pylons (only on Centerline and Outer Wing pylons)
+            if (IsNuclearStore(m) || IsEcmPod(m))
+                return false;
 
             // Full access to all Air-to-Air Missiles (both radar AAMs like Scimitar/Scythe/Sparrow/AMRAAM and IR dogfight AAMs like AIM-9/MMR-S3)
             if (IsAirToAirMissile(m))
@@ -8698,9 +8668,6 @@ namespace F4PhantomMod
             if (GetMountLoadedMass(m) > 1950f) return false;
             if (IsNuclearStore(m) || IsAirToAirMissile(m) || IsEcmPod(m))
                 return false;
-
-            if (IsExternalGunPod(m))
-                return true;
 
             if (IsTacticalAGM(m) && m.ammo <= 4)
                 return true;
@@ -8823,474 +8790,7 @@ namespace F4PhantomMod
             Ensure6BombMerMount(enc, "PAB250_x6", "PAB-250 x6", 250f, 5.0f, new[] { "PAB-250", "PAB250" });
             Ensure6BombMerMount(enc, "PAB250LR_x6", "PAB-250LR x6", 250f, 5.0f, new[] { "PAB-250LR", "PAB250LR" });
             Ensure6BombMerMount(enc, "PAB125_x6", "PAB-125 x6", 125f, 4.0f, new[] { "PAB-125", "PAB125", "PAB-125HD", "PAB125HD" });
-            EnsureSuu23GunPodMount(enc);
             EnsurePaveSpikePodMount(enc);
-        }
-
-        public static WeaponMount EnsureSuu23GunPodMount(Encyclopedia enc)
-        {
-            const string jsonKey = "SUU23A_20mm_GunPod";
-            const string mountName = "SUU-23/A 20mm Gun Pod";
-            const int podAmmo = 1200; // Authentic 1,200 rounds per SUU-23/A pod (3x pods = 3,600 rounds of 20mm GAU-4!)
-            const float targetTotalCostM = 2.0f;
-
-            try
-            {
-                if (CreatedMerMounts.TryGetValue(jsonKey, out var cachedMount) && cachedMount != null)
-                {
-                    return cachedMount;
-                }
-
-                var allMounts = new List<WeaponMount>();
-                if (enc != null && enc.weaponMounts != null)
-                {
-                    allMounts.AddRange(enc.weaponMounts.Where(m => m != null));
-                }
-                foreach (var m in Resources.FindObjectsOfTypeAll<WeaponMount>())
-                {
-                    if (m != null && !allMounts.Contains(m)) allMounts.Add(m);
-                }
-
-                var existing = allMounts.FirstOrDefault(m => m != null &&
-                    (string.Equals(m.jsonKey, jsonKey, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(m.name, jsonKey, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(m.mountName, mountName, StringComparison.OrdinalIgnoreCase)));
-
-                if (existing != null)
-                {
-                    CreatedMerMounts[jsonKey] = existing;
-                    return existing;
-                }
-
-                // Find 20mm rotary cannon source mount
-                var srcGunMount = allMounts
-                    .Where(m => m != null && m.prefab != null && !m.turret && !m.Cargo && !m.Troops && !m.GunAmmo && m.info != null && m.info.gun)
-                    .OrderByDescending(m =>
-                    {
-                        int score = 0;
-                        if (HasKw(m, "20mm", "rotary", "vulcan", "gunpod")) score += 1000;
-                        if (!m.missileBay) score += 500;
-                        score -= Mathf.Abs(m.ammo - 750);
-                        return score;
-                    })
-                    .FirstOrDefault();
-
-                if (srcGunMount == null || srcGunMount.info == null)
-                {
-                    Plugin.Log.LogWarning("EnsureSuu23GunPodMount: Could not find a 20mm gun source mount!");
-                    return null;
-                }
-
-                if (prefabHolder == null)
-                {
-                    prefabHolder = new GameObject("F4_PREFAB_HOLDER");
-                    prefabHolder.SetActive(false);
-                    UnityEngine.Object.DontDestroyOnLoad(prefabHolder);
-                }
-
-                var oldChild = prefabHolder.transform.Find(jsonKey + "_Prefab");
-                if (oldChild != null)
-                {
-                    UnityEngine.Object.DestroyImmediate(oldChild.gameObject);
-                }
-
-                // Instantiate the gun prefab as the root so its Gun component, AudioSources, and Muzzle ParticleSystems are intact
-                GameObject podRoot = UnityEngine.Object.Instantiate(srcGunMount.prefab, prefabHolder.transform);
-                podRoot.name = jsonKey + "_Prefab";
-                podRoot.transform.localPosition = Vector3.zero;
-                podRoot.transform.localRotation = Quaternion.identity;
-                podRoot.transform.localScale = Vector3.one;
-                podRoot.SetActive(true);
-
-                // Hide any stock gun-pod MeshRenderers on the cloned prefab while preserving ParticleSystemRenderers (muzzle flash / smoke)
-                Material baseMat = F4Material;
-                foreach (var r in podRoot.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (r == null) continue;
-                    if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer)
-                    {
-                        r.enabled = true;
-                        r.forceRenderingOff = false;
-                        continue;
-                    }
-                    if (baseMat == null && r.sharedMaterial != null)
-                    {
-                        baseMat = r.sharedMaterial;
-                    }
-                    r.enabled = false;
-                    r.forceRenderingOff = true;
-                }
-
-                if (baseMat == null)
-                {
-                    Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                    if (sh != null) baseMat = new Material(sh);
-                }
-
-                // Create materials for the SUU-23/A pod:
-                // 1) Off-white / light gull gray aerodynamic pod body (FS 36440 / 37875)
-                // 2) Matte black forward nose cap & blast port shroud
-                // 3) Dark gunmetal 6-barrel 20mm GAU-4 Gatling cluster & suspension lugs
-                Material podBodyMat = new Material(baseMat) { name = "SUU23A_Body_Mat" };
-                SetMatSolidColor(podBodyMat, new Color(0.84f, 0.85f, 0.83f, 1f), 0.15f, 0.42f);
-
-                Material podNoseBlackMat = new Material(baseMat) { name = "SUU23A_NoseBlack_Mat" };
-                SetMatSolidColor(podNoseBlackMat, new Color(0.11f, 0.12f, 0.13f, 1f), 0.25f, 0.30f);
-
-                Material podGunmetalMat = new Material(baseMat) { name = "SUU23A_Gunmetal_Mat" };
-                SetMatSolidColor(podGunmetalMat, new Color(0.18f, 0.19f, 0.21f, 1f), 0.72f, 0.55f);
-
-                podBodyMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-                podNoseBlackMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-                podGunmetalMat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-
-                GameObject visualContainer = new GameObject("SUU23A_Visual_Geometry");
-                visualContainer.layer = podRoot.layer;
-                visualContainer.transform.SetParent(podRoot.transform, false);
-                // Center the SUU-23/A pod body at Y = -0.25m below the pylon attachment point
-                visualContainer.transform.localPosition = new Vector3(0f, -0.25f, 0f);
-                visualContainer.transform.localRotation = Quaternion.identity;
-
-                // 1. Main cylindrical SUU-23/A pod body + aerodynamic ogive nose & tapered tailcone
-                GameObject bodyGo = new GameObject("SUU23A_MainBody");
-                bodyGo.layer = podRoot.layer;
-                bodyGo.transform.SetParent(visualContainer.transform, false);
-                var bodyMf = bodyGo.AddComponent<MeshFilter>();
-                var bodyMr = bodyGo.AddComponent<MeshRenderer>();
-                bodyMf.sharedMesh = BuildSuu23PodSectionMesh(false);
-                bodyMr.sharedMaterial = podBodyMat;
-
-                // 2. Matte black nose cap & recessed muzzle blast port
-                GameObject noseGo = new GameObject("SUU23A_BlackNoseCap");
-                noseGo.layer = podRoot.layer;
-                noseGo.transform.SetParent(visualContainer.transform, false);
-                var noseMf = noseGo.AddComponent<MeshFilter>();
-                var noseMr = noseGo.AddComponent<MeshRenderer>();
-                noseMf.sharedMesh = BuildSuu23PodSectionMesh(true);
-                noseMr.sharedMaterial = podNoseBlackMat;
-
-                // 3. 6-Barrel 20mm GAU-4 Gatling cluster inside the recessed nose blast port + ram-air scoop & sway braces
-                GameObject clusterGo = new GameObject("SUU23A_GatlingBarrels");
-                clusterGo.layer = podRoot.layer;
-                clusterGo.transform.SetParent(visualContainer.transform, false);
-                var clusterMf = clusterGo.AddComponent<MeshFilter>();
-                var clusterMr = clusterGo.AddComponent<MeshRenderer>();
-                clusterMf.sharedMesh = BuildSuu23GatlingAndHardwareMesh();
-                clusterMr.sharedMaterial = podGunmetalMat;
-
-                // Configure the Gun component for GAU-4/A 20mm Vulcan (6,000 RPM, 1,200 rounds, 1,050 m/s)
-                Vector3 podMuzzleLocal = new Vector3(0f, -0.27f, 1.50f);
-                var gunComp = podRoot.GetComponentInChildren<Gun>(true);
-                if (gunComp != null)
-                {
-                    var tGun = Traverse.Create(gunComp);
-                    float fireRateRpm = 6000f;
-                    tGun.Field("fireRate").SetValue(fireRateRpm);
-                    tGun.Field("fireInterval").SetValue(60f / fireRateRpm);
-                    tGun.Field("muzzleVelocity").SetValue(1050f);
-                    tGun.Field("magazineCapacity").SetValue(podAmmo);
-                    tGun.Field("magazines").SetValue(0);
-                    tGun.Field("maxMagazines").SetValue(0);
-                    tGun.Field("bulletsLoaded").SetValue(podAmmo);
-                    tGun.Field("bulletSpread").SetValue(0.0045f);
-                    gunComp.ammo = podAmmo;
-
-                    var muzzles = tGun.Field("muzzles").GetValue<Transform[]>();
-                    if (muzzles != null)
-                    {
-                        foreach (var mz in muzzles)
-                        {
-                            if (mz != null)
-                            {
-                                mz.localPosition = podRoot.transform.InverseTransformPoint(podRoot.transform.TransformPoint(podMuzzleLocal));
-                                mz.localRotation = Quaternion.identity;
-                            }
-                        }
-                    }
-                }
-
-                // Strip any duplicate child NetworkIdentities
-                var childNetIds = podRoot.GetComponentsInChildren<NetworkIdentity>(true);
-                foreach (var nid in childNetIds)
-                {
-                    if (nid != null && nid.gameObject != podRoot)
-                    {
-                        UnityEngine.Object.DestroyImmediate(nid);
-                    }
-                }
-
-                // Clone WeaponInfo for the 20mm GAU-4 pod
-                WeaponInfo customInfo = UnityEngine.Object.Instantiate(srcGunMount.info);
-                customInfo.name = "20mm_GAU4_Info";
-                customInfo.weaponName = "20mm GAU-4";
-                customInfo.gun = true;
-                float emptyPodCost = 0.80f;
-                customInfo.costPerRound = Mathf.Max(0.01f, targetTotalCostM - emptyPodCost) / podAmmo;
-                if (customInfo.massPerRound <= 0f)
-                {
-                    customInfo.massPerRound = 0.255f; // 20x102mm round + link mass
-                }
-
-                WeaponMount newMount = UnityEngine.Object.Instantiate(srcGunMount);
-                newMount.name = jsonKey;
-                newMount.mountName = mountName;
-                newMount.jsonKey = jsonKey;
-                newMount.info = customInfo;
-                newMount.ammo = podAmmo;
-                newMount.emptyMass = 136f; // Empty SUU-23/A pod weight (~300 lbs)
-                newMount.mass = newMount.emptyMass + customInfo.massPerRound * podAmmo; // ~442 kg loaded
-                newMount.emptyCost = emptyPodCost;
-                newMount.tailHook = false; // External gun pod, NOT internal nose gun
-                newMount.missileBay = false;
-                newMount.turret = false;
-                newMount.prefab = podRoot;
-
-                foreach (var w in podRoot.GetComponentsInChildren<Weapon>(true))
-                {
-                    if (w == null) continue;
-                    w.info = customInfo;
-                    Traverse.Create(w).Field("mount").SetValue(newMount);
-                }
-
-                var netId = podRoot.GetComponent<NetworkIdentity>() ?? podRoot.AddComponent<NetworkIdentity>();
-                netId.PrefabHash = (jsonKey + "_prefab").GetHashCode();
-                netId.ClearNetworkBehaviourCache();
-                Traverse.Create(netId).Field("_hasSpawned").SetValue(false);
-
-                if (enc != null && enc.weaponMounts != null && !enc.weaponMounts.Contains(newMount))
-                {
-                    enc.weaponMounts.Add(newMount);
-                }
-
-                CreatedMerMounts[jsonKey] = newMount;
-                Plugin.Log.LogInfo($"EnsureSuu23GunPodMount: Successfully created and registered {mountName} ({jsonKey}, ammo={newMount.ammo}, mass={newMount.mass:F1}kg)!");
-                return newMount;
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"EnsureSuu23GunPodMount warning: {ex}");
-                return null;
-            }
-        }
-
-        private static void SetMatSolidColor(Material mat, Color col, float metallic, float smoothness)
-        {
-            if (mat == null) return;
-            Texture2D whiteTex = Texture2D.whiteTexture;
-            mat.mainTexture = whiteTex;
-            mat.color = col;
-            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", whiteTex);
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", whiteTex);
-            if (mat.HasProperty("_BaseColorMap")) mat.SetTexture("_BaseColorMap", whiteTex);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
-            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
-            if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-        }
-
-        private static Mesh BuildSuu23PodSectionMesh(bool noseCapOnly)
-        {
-            // Builds a high-detail cylindrical revolution mesh for the SUU-23/A 20mm Gun Pod:
-            // Total length: Z = -1.60m (aft tapered tailcone) to Z = +1.48m (forward nose cap with recessed blast tube)
-            // Max diameter: 0.56m (radius = 0.28m)
-            // Nose cap split is at Z = +1.05m (ahead of +1.05m is the matte black nose cone and recessed gun port)
-            var rings = new List<(float z, float r, float yOff)>();
-            if (!noseCapOnly)
-            {
-                rings.Add((-1.60f, 0.00f,  0.02f)); // Conical tailcone tip
-                rings.Add((-1.55f, 0.04f,  0.02f));
-                rings.Add((-1.42f, 0.11f,  0.01f));
-                rings.Add((-1.22f, 0.19f,  0.00f));
-                rings.Add((-0.98f, 0.25f,  0.00f));
-                rings.Add((-0.72f, 0.28f,  0.00f));
-                rings.Add(( 0.00f, 0.28f,  0.00f));
-                rings.Add(( 0.72f, 0.28f,  0.00f));
-                rings.Add(( 1.05f, 0.275f, 0.00f));
-            }
-            else
-            {
-                rings.Add(( 1.05f, 0.276f,  0.00f));
-                rings.Add(( 1.20f, 0.255f, -0.005f));
-                rings.Add(( 1.33f, 0.215f, -0.010f));
-                rings.Add(( 1.43f, 0.160f, -0.015f));
-                rings.Add(( 1.48f, 0.115f, -0.020f));
-                // Recessed inner blast cavity going back inside the nose cone for the 6-barrel Gatling cluster
-                rings.Add(( 1.47f, 0.095f, -0.020f));
-                rings.Add(( 1.24f, 0.095f, -0.020f));
-                rings.Add(( 1.24f, 0.000f, -0.020f)); // Flat back cavity disc
-            }
-
-            int segs = 24;
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-
-            for (int i = 0; i < rings.Count; i++)
-            {
-                var (z, r, yOff) = rings[i];
-                float vCoord = (z + 1.60f) / 3.10f;
-                for (int s = 0; s <= segs; s++)
-                {
-                    float uCoord = (float)s / segs;
-                    float ang = uCoord * Mathf.PI * 2f;
-                    float cx = Mathf.Cos(ang);
-                    float sy = Mathf.Sin(ang);
-                    verts.Add(new Vector3(cx * r, yOff + sy * r, z));
-                    uvs.Add(new Vector2(uCoord, vCoord));
-                }
-            }
-
-            int stride = segs + 1;
-            for (int i = 0; i < rings.Count - 1; i++)
-            {
-                int rowA = i * stride;
-                int rowB = (i + 1) * stride;
-                // For outer cylindrical quads: (a, b, c) and (b, d, c) point cleanly outward.
-                // For the flat back cavity disc (last ring interval in nose cap): (a, c, b) and (b, c, d) point forward into +Z.
-                bool isFlatBackWall = noseCapOnly && (i == rings.Count - 2);
-                for (int s = 0; s < segs; s++)
-                {
-                    int a = rowA + s;
-                    int b = rowA + s + 1;
-                    int c = rowB + s;
-                    int d = rowB + s + 1;
-                    if (!isFlatBackWall)
-                    {
-                        tris.Add(a); tris.Add(b); tris.Add(c);
-                        tris.Add(b); tris.Add(d); tris.Add(c);
-                    }
-                    else
-                    {
-                        tris.Add(a); tris.Add(c); tris.Add(b);
-                        tris.Add(b); tris.Add(c); tris.Add(d);
-                    }
-                }
-            }
-
-            Mesh mesh = new Mesh { name = noseCapOnly ? "SUU23A_NoseCap" : "SUU23A_MainBody" };
-            mesh.SetVertices(verts);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        private static Mesh BuildSuu23GatlingAndHardwareMesh()
-        {
-            var verts = new List<Vector3>();
-            var tris = new List<int>();
-
-            void AddCylinderZ(Vector3 center, float radius, float length, int segs, bool capFront = true, bool capBack = false)
-            {
-                int baseIdx = verts.Count;
-                float z0 = center.z - length * 0.5f;
-                float z1 = center.z + length * 0.5f;
-                for (int i = 0; i < segs; i++)
-                {
-                    float a = (i / (float)segs) * Mathf.PI * 2f;
-                    float x = center.x + Mathf.Cos(a) * radius;
-                    float y = center.y + Mathf.Sin(a) * radius;
-                    verts.Add(new Vector3(x, y, z0));
-                    verts.Add(new Vector3(x, y, z1));
-                }
-                for (int i = 0; i < segs; i++)
-                {
-                    int next = (i + 1) % segs;
-                    int a0 = baseIdx + i * 2;
-                    int a1 = baseIdx + i * 2 + 1;
-                    int b0 = baseIdx + next * 2;
-                    int b1 = baseIdx + next * 2 + 1;
-                    tris.Add(a0); tris.Add(b0); tris.Add(a1);
-                    tris.Add(b0); tris.Add(b1); tris.Add(a1);
-                }
-                if (capFront)
-                {
-                    int cIdx = verts.Count;
-                    verts.Add(new Vector3(center.x, center.y, z1));
-                    for (int i = 0; i < segs; i++)
-                    {
-                        int next = (i + 1) % segs;
-                        int a1 = baseIdx + i * 2 + 1;
-                        int b1 = baseIdx + next * 2 + 1;
-                        tris.Add(cIdx); tris.Add(a1); tris.Add(b1);
-                    }
-                }
-                if (capBack)
-                {
-                    int cIdx = verts.Count;
-                    verts.Add(new Vector3(center.x, center.y, z0));
-                    for (int i = 0; i < segs; i++)
-                    {
-                        int next = (i + 1) % segs;
-                        int a0 = baseIdx + i * 2;
-                        int b0 = baseIdx + next * 2;
-                        tris.Add(cIdx); tris.Add(b0); tris.Add(a0);
-                    }
-                }
-            }
-
-            void AddBox(Vector3 center, Vector3 size)
-            {
-                Vector3 h = size * 0.5f;
-                Vector3[] c = new Vector3[8]
-                {
-                    center + new Vector3(-h.x, -h.y, -h.z),
-                    center + new Vector3( h.x, -h.y, -h.z),
-                    center + new Vector3( h.x,  h.y, -h.z),
-                    center + new Vector3(-h.x,  h.y, -h.z),
-                    center + new Vector3(-h.x, -h.y,  h.z),
-                    center + new Vector3( h.x, -h.y,  h.z),
-                    center + new Vector3( h.x,  h.y,  h.z),
-                    center + new Vector3(-h.x,  h.y,  h.z)
-                };
-                int[,] faces = new int[6, 4]
-                {
-                    { 0, 3, 2, 1 }, { 4, 5, 6, 7 },
-                    { 0, 1, 5, 4 }, { 2, 3, 7, 6 },
-                    { 0, 4, 7, 3 }, { 1, 2, 6, 5 }
-                };
-                for (int f = 0; f < 6; f++)
-                {
-                    int bi = verts.Count;
-                    verts.Add(c[faces[f, 0]]);
-                    verts.Add(c[faces[f, 1]]);
-                    verts.Add(c[faces[f, 2]]);
-                    verts.Add(c[faces[f, 3]]);
-                    tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
-                    tris.Add(bi); tris.Add(bi + 2); tris.Add(bi + 3);
-                }
-            }
-
-            // 6x 20mm GAU-4 Gatling barrels arranged in a ring + central rotor hub inside the nose cavity
-            Vector3 clusterCenter = new Vector3(0f, -0.02f, 1.36f);
-            AddCylinderZ(clusterCenter, 0.024f, 0.26f, 8, capFront: true, capBack: false);
-            for (int b = 0; b < 6; b++)
-            {
-                float ang = (b / 6f) * Mathf.PI * 2f;
-                Vector3 bPos = clusterCenter + new Vector3(Mathf.Cos(ang) * 0.052f, Mathf.Sin(ang) * 0.052f, 0.01f);
-                AddCylinderZ(bPos, 0.014f, 0.28f, 8, capFront: true, capBack: false);
-            }
-            // Muzzle barrel clamp ring near tip
-            AddCylinderZ(clusterCenter + new Vector3(0f, 0f, 0.09f), 0.072f, 0.025f, 12, capFront: true, capBack: true);
-
-            // Top pylon suspension saddle & sway braces connecting pod (Y=+0.28m) to pylon bottom
-            AddBox(new Vector3(0f, 0.26f, 0.05f), new Vector3(0.14f, 0.08f, 1.35f));
-            // Ventral spent-link / gas vent fairing
-            AddBox(new Vector3(0f, -0.28f, 0.45f), new Vector3(0.10f, 0.05f, 0.36f));
-            // Side ram-air cooling scoop
-            AddBox(new Vector3(0.26f, 0.08f, 0.55f), new Vector3(0.06f, 0.09f, 0.32f));
-
-            Mesh m = new Mesh { name = "SUU23A_GatlingCluster" };
-            m.SetVertices(verts);
-            m.SetTriangles(tris, 0);
-            m.RecalculateNormals();
-            m.RecalculateTangents();
-            m.RecalculateBounds();
-            return m;
         }
 
         public static WeaponMount Ensure6BombMerMount(Encyclopedia enc, string jsonKey, string mountName, float bombMassKg, float targetTotalCostM, string[] searchKeywords)
@@ -10074,20 +9574,20 @@ namespace F4PhantomMod
                     set.hardpoints.RemoveAt(set.hardpoints.Count - 1);
                 }
 
-                // Inboard Pylon Center: X = ±2.09m, Y = -0.41m, Z = +1.05m
-                // Shoulder Rails (4 hardpoints):
-                // Each rail is moved directly flush against its inboard pylon wall (offset ±0.05m from pylon center)
-                // and rotated exactly 90 degrees around roll (Z axis) to attach seamlessly to the pylon's vertical side face:
-                // [0] Left Outboard Rail:  X = -2.14f, Y = -0.30f, Z = +1.15f (roll -90°, top faces +X toward Left Pylon at -2.09)
-                // [1] Right Outboard Rail: X = +2.14f, Y = -0.30f, Z = +1.15f (roll +90°, top faces -X toward Right Pylon at +2.09)
-                // [2] Left Inboard Rail:   X = -2.04f, Y = -0.30f, Z = +1.15f (roll +90°, top faces -X toward Left Pylon at -2.09)
-                // [3] Right Inboard Rail:  X = +2.04f, Y = -0.30f, Z = +1.15f (roll -90°, top faces +X toward Right Pylon at +2.09)
+                // Real F-4E LAU-7 Heater Shoulder Rails (exact f4e_phantom.obj rail-shoe face geometry):
+                // Outboard LAU-7 rail shoe outer face: X = ±2.400m, Z = [-0.235, +1.980] (mid +0.873m), Y_mid = -0.481m, pitch = +2.0° nose-down
+                // Inboard  LAU-7 rail shoe inner face: X = ±1.781m, Z = [-0.256, +1.959] (mid +0.851m), Y_mid = -0.480m, pitch = +2.0° nose-down
+                // Local +Y points INTO the LAU-7 rail body; local -Y points AWAY from the rail shoe; local +Z points forward along the 2° sloped rail.
+                // [0] Left Outboard Rail:  X = -2.400f, Y = -0.481f, Z = +0.873f (pitch +2.0°, roll -90° -> local -Y = -X outboard)
+                // [1] Right Outboard Rail: X = +2.400f, Y = -0.481f, Z = +0.873f (pitch +2.0°, roll +90° -> local -Y = +X outboard)
+                // [2] Left Inboard Rail:   X = -1.781f, Y = -0.480f, Z = +0.851f (pitch +2.0°, roll +90° -> local -Y = +X inboard)
+                // [3] Right Inboard Rail:  X = +1.781f, Y = -0.480f, Z = +0.851f (pitch +2.0°, roll -90° -> local -Y = -X inboard)
                 var railConfigs = new (float x, float y, float z, float pitch, float yaw, float roll, UnitPart wingPart)[]
                 {
-                    (-2.14f, -0.30f, 1.15f, 0f, 0f, -90.0f, nativeWingPartL),
-                    ( 2.14f, -0.30f, 1.15f, 0f, 0f,  90.0f, nativeWingPartR),
-                    (-2.04f, -0.30f, 1.15f, 0f, 0f,  90.0f, nativeWingPartL),
-                    ( 2.04f, -0.30f, 1.15f, 0f, 0f, -90.0f, nativeWingPartR)
+                    (-2.400f, -0.481f, 0.873f, 2.0f, 0f, -90.0f, nativeWingPartL),
+                    ( 2.400f, -0.481f, 0.873f, 2.0f, 0f,  90.0f, nativeWingPartR),
+                    (-1.781f, -0.480f, 0.851f, 2.0f, 0f,  90.0f, nativeWingPartL),
+                    ( 1.781f, -0.480f, 0.851f, 2.0f, 0f, -90.0f, nativeWingPartR)
                 };
 
                 Quaternion baseRot = visualRoot != null ? visualRoot.transform.rotation : prefab.transform.rotation;
@@ -10159,7 +9659,6 @@ namespace F4PhantomMod
         private static readonly string[] F4ScimitarKeys = { "AAM4_single", "Scimitar" };
         private static readonly string[] F4ScytheKeys = { "AAM2_single", "Scythe" };
         private static readonly string[] F4HeaterKeys = { "AAM1_single", "MMR-S3", "MMR", "Sidewinder" };
-        private static readonly string[] F4Suu23Keys = { "SUU23A_20mm_GunPod", "SUU-23" };
         private static readonly string[] F4MaverickKeys = { "AGM_heavy_triple", "AGM_heavyx2", "AGM_heavy_double", "AGM-68" };
         private static readonly string[] F4MaverickPairKeys = { "AGM_heavyx2", "AGM_heavy_double", "AGM_heavy_triple", "AGM-68" };
         private static readonly string[] F4BullpupKeys = { "AGM12MCLOS", "AGM-12", "AGM12", "Bullpup" };
@@ -10178,7 +9677,6 @@ namespace F4PhantomMod
             "bomb_glide1_triple", "bomb_250_triple", "bomb_250_glide_double",
             "bomb_500_single", "bomb_500_double", "bomb_penetrator1_mount",
             "nuclearBomb1_external", "nuclearBomb1_strategic_external",
-            "SUU23A_20mm_GunPod",
             "PAB80LR_x6", "PAB125_x6", "PAB250_x6", "PAB250LR_x6"
         };
 
@@ -10320,10 +9818,10 @@ namespace F4PhantomMod
             // Station 0 = M61A1 20mm Vulcan (750 rounds)
             // Station 1 = Fwd Sparrow Belly Recesses (2x Radar AAM)
             // Station 2 = Aft Sparrow Belly Recesses (2x Radar AAM)
-            // Station 3 = Centerline Belly Pylon (Heavy Bomb / Nuke / SUU-23/A / MER-6 / Rockets, or Empty)
+            // Station 3 = Centerline Belly Pylon (Heavy Bomb / Nuke / MER-6 / Rockets, or Empty)
             // Station 4 = Inner Wing Pylons (AGM / ARM / AShM / AAM / Rockets / <=3x Bombs <=1200kg)
             // Station 5 = Heater Shoulder Rails (4x Dogfight AAM)
-            // Station 6 = Outer Wing Pylons (MER-6 / Heavy Bombs / Rockets / AGM / single ARM / SUU-23/A, or Empty)
+            // Station 6 = Outer Wing Pylons (MER-6 / Heavy Bombs / Rockets / AGM / single ARM, or Empty)
 
             // Index 0: MiG CAP (default clean Air Superiority)
             TryAddPreset("MiG CAP (Air Superiority)", 0.85f,
@@ -10364,20 +9862,20 @@ namespace F4PhantomMod
                 (1, F4HeaterKeys),
                 (0, null));
 
-            TryAddPreset("Gunfighter CAP (SUU-23/A & 10x MMR-S3)", 0.85f,
+            TryAddPreset("Dogfight CAP (10x MMR-S3)", 0.85f,
                 (5000, F4GunKeys),
                 (1, F4ScimitarKeys),
                 (1, F4ScytheKeys),
-                (5000, F4Suu23Keys),
+                (0, null),
                 (3, new[] { "AAM1_triple", "AAM1_double" }),
                 (1, F4HeaterKeys),
                 (0, null));
 
-            TryAddPreset("Fleet Escort (8x Scimitar & SUU-23/A)", 0.90f,
+            TryAddPreset("Fleet Escort (8x Scimitar)", 0.90f,
                 (5000, F4GunKeys),
                 (1, F4ScimitarKeys),
                 (1, F4ScimitarKeys),
-                (5000, F4Suu23Keys),
+                (0, null),
                 (2, new[] { "AAM4_double", "AAM2_double" }),
                 (1, F4HeaterKeys),
                 (0, null));
@@ -10457,7 +9955,7 @@ namespace F4PhantomMod
                 (1, F4HeaterKeys),
                 (1, new[] { "AShM3_single" }));
 
-            // --- Rockets & Gunship CAS Variants ---
+            // --- Rockets & CAS Variants ---
             TryAddPreset("Rocket Strike (60x AGR-24 Kingpin)", 0.85f,
                 (5000, F4GunKeys),
                 (1, F4ScimitarKeys),
@@ -10467,23 +9965,14 @@ namespace F4PhantomMod
                 (1, F4HeaterKeys),
                 (21, new[] { "Rocket2_4Podx3" }));
 
-            TryAddPreset("Close Air Support (84x AGR-18 Lynchpin & SUU-23/A)", 0.85f,
+            TryAddPreset("Close Air Support (84x AGR-18 Lynchpin)", 0.85f,
                 (5000, F4GunKeys),
                 (1, F4ScimitarKeys),
                 (1, F4ScimitarKeys),
-                (5000, F4Suu23Keys),
+                (0, null),
                 (21, new[] { "RocketPod1_triple" }),
                 (1, F4HeaterKeys),
                 (21, new[] { "RocketPod1_triple" }));
-
-            TryAddPreset("Gunship CAS (3x SUU-23/A & 24x Kingpin)", 0.85f,
-                (5000, F4GunKeys),
-                (1, F4ScimitarKeys),
-                (1, F4ScimitarKeys),
-                (5000, F4Suu23Keys),
-                (21, new[] { "Rocket2_4Podx3" }),
-                (1, F4HeaterKeys),
-                (5000, F4Suu23Keys));
 
             // --- Bomb Truck & Pave Spike Precision LGB Variants ---
             TryAddPreset("Pave Spike Precision LGB Strike (AN/ASQ-153 & 18x PAB-80LR)", 0.85f,
@@ -12372,7 +11861,7 @@ map_Kd F4E_Paintkit_Base.png
             {
                 if (r == null) return;
                 string goName = r.gameObject.name;
-                if (goName == "F4E_Canopy_Visual" || goName.Contains("Glass") || goName.StartsWith("F4E_Cockpit_") || goName.StartsWith("F4E_Panel_") || goName.StartsWith("F4E_J79_") || goName.StartsWith("F4E_NozzleInnerPetals_") || goName.StartsWith("F4E_PaveSpike_") || goName.StartsWith("F4E_FuelDump_") || goName.StartsWith("F4E_StallVfx_") || goName.StartsWith("F4E_Lighting_") || goName.StartsWith("F4E_WheelBrake") || goName.StartsWith("F4E_KillIcon") || goName.StartsWith("F4E_Mirror") || goName.StartsWith("F4E_StandbyCompass") || goName.StartsWith("F4E_Bay") || goName.StartsWith("F4E_InternalBay") || goName.StartsWith("F4E_BreachEdge") || goName.StartsWith("F4E_BreachCurl") || goName.StartsWith("F4E_BreakCap") || goName.StartsWith("F4E_Vapor_") || goName.EndsWith("_DmgOverlay") || goName.EndsWith("_CanopyCracks") || goName.EndsWith("_CanopyBlood") || goName.StartsWith("F4Effect_"))
+                if (goName == "F4E_Canopy_Visual" || goName.Contains("Glass") || goName.StartsWith("F4E_Cockpit_") || goName.StartsWith("F4E_Panel_") || goName.StartsWith("F4E_J79_") || goName.StartsWith("F4E_NozzleInnerPetals_") || goName.StartsWith("F4E_PaveSpike_") || goName.StartsWith("F4E_FuelDump_") || goName.StartsWith("F4E_StallVfx_") || goName.StartsWith("F4E_Lighting_") || goName.StartsWith("F4E_WheelBrake") || goName.StartsWith("F4E_KillIcon") || goName.StartsWith("F4E_Mirror") || goName.StartsWith("F4E_StandbyCompass") || goName.StartsWith("F4E_Bay") || goName.StartsWith("F4E_InternalBay") || goName.StartsWith("F4E_BreachEdge") || goName.StartsWith("F4E_BreachCurl") || goName.StartsWith("F4E_BreakCap") || goName.EndsWith("_DmgOverlay") || goName.EndsWith("_CanopyCracks") || goName.EndsWith("_CanopyBlood") || goName.StartsWith("F4Effect_"))
                     return;
 
                 // Update runtime instantiated materials and F4E-specific shared materials
@@ -17206,10 +16695,11 @@ map_Kd F4E_Paintkit_Base.png
         {
             try
             {
-                bool isSuu23Pod = __result != null && __result.name != null && __result.name.IndexOf("SUU23A", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isPaveSpikePod = __result != null && __result.name != null && __result.name.IndexOf("PaveSpike", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isSparrowBay = __instance != null && __instance.transform != null &&
                                     __instance.transform.name.IndexOf("Sparrow Belly Recesses", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isHeaterRail = __instance != null && __instance.transform != null &&
+                                    __instance.transform.name.IndexOf("Heater_Shoulder_Rail", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 if (__result != null)
                 {
@@ -17239,23 +16729,6 @@ map_Kd F4E_Paintkit_Base.png
                     foreach (var r in __result.GetComponentsInChildren<Renderer>(true))
                     {
                         if (r == null) continue;
-                        if (isSuu23Pod)
-                        {
-                            // For SUU-23/A, only enable our custom SUU23A_Visual_Geometry renderers and particle/trail renderers,
-                            // keeping the underlying stock gun pod mesh hidden!
-                            if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer ||
-                                r.transform.name.IndexOf("SUU23A", StringComparison.OrdinalIgnoreCase) >= 0)
-                            {
-                                r.enabled = true;
-                                r.forceRenderingOff = false;
-                            }
-                            else
-                            {
-                                r.enabled = false;
-                                r.forceRenderingOff = true;
-                            }
-                            continue;
-                        }
                         if (isSparrowBay && !(r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer))
                         {
                             // Hide any external pylon/rail adapter mesh on semi-recessed Sparrow belly bays so only the missile sits in the bay
@@ -17278,6 +16751,11 @@ map_Kd F4E_Paintkit_Base.png
                         }
                         r.enabled = true;
                         r.forceRenderingOff = false;
+                    }
+
+                    if (isHeaterRail && __instance.transform != null)
+                    {
+                        AlignMissileToRealHeaterRail(__instance.transform, __result);
                     }
                 }
                 if (__instance != null)
@@ -17335,6 +16813,195 @@ map_Kd F4E_Paintkit_Base.png
                 }
             }
             catch { }
+        }
+
+        private static bool LooksLikeStockRailName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            return name.IndexOf("pylon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("rail", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("mount", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("adapter", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("rack", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("hardpoint", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("bracket", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// Seats a spawned single IR missile mount flush onto the F-4E's authentic 3D LAU-7 heater rail shoe
+        /// (hiding the stock weapon mount's redundant stub pylon/rail mesh so only the missile hugs the real rail).
+        /// </summary>
+        private static void AlignMissileToRealHeaterRail(Transform hpTr, GameObject mountRoot)
+        {
+            if (hpTr == null || mountRoot == null) return;
+
+            if (mountRoot.transform.parent == hpTr)
+            {
+                mountRoot.transform.localPosition = Vector3.zero;
+                mountRoot.transform.localRotation = Quaternion.identity;
+            }
+
+            // 1. Identify missile child transforms inside the mount (handles MissileLauncher, MountedMissile, and Missile)
+            var missileRootSet = new HashSet<Transform>();
+            foreach (var ml in mountRoot.GetComponentsInChildren<MissileLauncher>(true))
+            {
+                if (ml == null) continue;
+                var tMl = Traverse.Create(ml);
+                var lts = tMl.Field("launchTransforms").GetValue<Transform[]>();
+                if (lts != null)
+                {
+                    for (int i = 0; i < lts.Length; i++)
+                    {
+                        if (lts[i] != null && lts[i] != mountRoot.transform)
+                            missileRootSet.Add(lts[i]);
+                    }
+                }
+                var ltSingle = tMl.Field("launchTransform").GetValue<Transform>();
+                if (ltSingle != null && ltSingle != mountRoot.transform)
+                    missileRootSet.Add(ltSingle);
+            }
+            foreach (var mm in mountRoot.GetComponentsInChildren<MountedMissile>(true))
+            {
+                if (mm != null && mm.transform != mountRoot.transform)
+                    missileRootSet.Add(mm.transform);
+            }
+            foreach (var mis in mountRoot.GetComponentsInChildren<Missile>(true))
+            {
+                if (mis != null && mis.transform != mountRoot.transform)
+                    missileRootSet.Add(mis.transform);
+            }
+
+            // 2. Separate missile mesh renderers from redundant stock rail/pylon mesh renderers
+            var allMeshRenderers = new List<Renderer>();
+            foreach (var r in mountRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer)
+                    continue;
+                allMeshRenderers.Add(r);
+            }
+
+            var missileRenderers = new List<Renderer>();
+            var stockRailRenderers = new List<Renderer>();
+
+            if (missileRootSet.Count > 0)
+            {
+                foreach (var r in allMeshRenderers)
+                {
+                    bool underMissile = r.GetComponentInParent<Missile>(true) != null;
+                    if (!underMissile)
+                    {
+                        foreach (var mr in missileRootSet)
+                        {
+                            if (r.transform.IsChildOf(mr)) { underMissile = true; break; }
+                        }
+                    }
+                    if (underMissile) missileRenderers.Add(r);
+                    else stockRailRenderers.Add(r);
+                }
+            }
+
+            // Fallback when mount has no dedicated child launch transform (e.g. MountedMissile directly on root)
+            if (missileRenderers.Count == 0 && allMeshRenderers.Count > 0)
+            {
+                stockRailRenderers.Clear();
+                foreach (var r in allMeshRenderers)
+                {
+                    bool isRailByName = LooksLikeStockRailName(r.name) || LooksLikeStockRailName(r.gameObject.name);
+                    if (isRailByName) stockRailRenderers.Add(r);
+                    else missileRenderers.Add(r);
+                }
+            }
+
+            // Hide stock rail/pylon meshes ONLY when at least one missile mesh remains visible
+            int hiddenRailCount = 0;
+            if (missileRenderers.Count > 0 && stockRailRenderers.Count > 0)
+            {
+                foreach (var r in stockRailRenderers)
+                {
+                    r.enabled = false;
+                    r.forceRenderingOff = true;
+                    hiddenRailCount++;
+                }
+            }
+
+            // 3. Measure missile AABB in hpTr local space (X=vertical along rail, +Y=into rail, -Y=away from rail, +Z=forward along 2° rail)
+            bool hasBounds = false;
+            Vector3 minPt = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            Vector3 maxPt = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+
+            void EncapsulateLocalBounds(Transform tr, Bounds lb)
+            {
+                Vector3 c = lb.center;
+                Vector3 e = lb.extents;
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    for (int sy = -1; sy <= 1; sy += 2)
+                    {
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            Vector3 cornerLocal = new Vector3(c.x + sx * e.x, c.y + sy * e.y, c.z + sz * e.z);
+                            Vector3 cornerHp = hpTr.InverseTransformPoint(tr.TransformPoint(cornerLocal));
+                            minPt = Vector3.Min(minPt, cornerHp);
+                            maxPt = Vector3.Max(maxPt, cornerHp);
+                            hasBounds = true;
+                        }
+                    }
+                }
+            }
+
+            var boundsTargets = missileRenderers.Count > 0 ? missileRenderers : allMeshRenderers;
+            foreach (var r in boundsTargets)
+            {
+                var mf = r.GetComponent<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null)
+                {
+                    EncapsulateLocalBounds(mf.transform, mf.sharedMesh.bounds);
+                }
+                else if (r is SkinnedMeshRenderer smr)
+                {
+                    EncapsulateLocalBounds(smr.transform, smr.localBounds);
+                }
+            }
+
+            // 4. Seat missile centerline directly onto the real LAU-7 rail shoe (centered on rail slot X=0, lug standoff along -Y, seeker clear forward at Z=+0.20m)
+            Vector3 shift = Vector3.zero;
+            if (hasBounds)
+            {
+                float cx = (minPt.x + maxPt.x) * 0.5f;
+                float cy = (minPt.y + maxPt.y) * 0.5f;
+                float cz = (minPt.z + maxPt.z) * 0.5f;
+                float crossSpan = Mathf.Min(maxPt.x - minPt.x, maxPt.y - minPt.y);
+                float bodyRadius = (crossSpan > 0.05f) ? Mathf.Clamp(crossSpan * 0.175f, 0.068f, 0.090f) : 0.078f;
+                float targetCy = -(bodyRadius + 0.014f);
+                const float targetCz = 0.20f;
+                shift = new Vector3(-cx, targetCy - cy, targetCz - cz);
+            }
+            else if (missileRootSet.Count > 0)
+            {
+                Transform firstRoot = null;
+                foreach (var mr in missileRootSet) { firstRoot = mr; break; }
+                if (firstRoot != null)
+                {
+                    Vector3 mp = hpTr.InverseTransformPoint(firstRoot.position);
+                    shift = new Vector3(-mp.x, -0.092f - mp.y, 0.20f - mp.z);
+                }
+            }
+
+            if (shift.sqrMagnitude > 1e-8f)
+            {
+                mountRoot.transform.localPosition += shift;
+                // Keep cached mountedPosition in sync if a MountedMissile sits directly on mountRoot
+                foreach (var mm in mountRoot.GetComponentsInChildren<MountedMissile>(true))
+                {
+                    if (mm != null && mm.transform == mountRoot.transform)
+                    {
+                        Traverse.Create(mm).Field("mountedPosition").SetValue(mm.transform.localPosition);
+                    }
+                }
+            }
+
+            Plugin.Log?.LogInfo($"[F4E Heater Rail] Aligned '{mountRoot.name}' on '{hpTr.name}': hiddenStockRails={hiddenRailCount}, missileRenderers={missileRenderers.Count}, bounds={hasBounds}, shift=({shift.x:F3},{shift.y:F3},{shift.z:F3})");
         }
     }
 
@@ -21214,10 +20881,6 @@ map_Kd F4E_Paintkit_Base.png
                 catch { }
 
                 F4Loader.ConfigureWingtipVortexTrails(aircraft.gameObject, visualRootTr != null ? visualRootTr.gameObject : null);
-                if (GetComponent<F4VaporVisuals>() == null)
-                {
-                    gameObject.AddComponent<F4VaporVisuals>();
-                }
             }
 
             if (aircraft != null && aircraft.cockpit != null)

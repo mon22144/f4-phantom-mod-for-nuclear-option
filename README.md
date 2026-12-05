@@ -11,7 +11,7 @@ Custom McDonnell Douglas **F-4E Phantom II** aircraft mod for **Nuclear Option**
 ```text
 ├── src/
 │   ├── Plugin.cs               # Main BepInEx plugin, cockpit & airframe assembly
-│   ├── Aero/                   # Aerodynamic & wing/intake vapor effects
+│   ├── Aero/                   # Aerodynamic, thermal & auxiliary intake effects
 │   ├── Airframe/               # J79 exhaust/intake detail, slats, catapult & damage
 │   ├── Gear/                   # Landing gear articulation, bays, motion & wheel physics
 │   └── Systems/                # Cockpit damage, Cold War systems & WSO voices/tactics
@@ -19,7 +19,6 @@ Custom McDonnell Douglas **F-4E Phantom II** aircraft mod for **Nuclear Option**
 │   ├── Audio/
 │   │   ├── Engine/             # J79 turbine, thrust & afterburner loops
 │   │   └── F4_WSO_Voices/      # WSO voice callouts (calm, Tense, Panicked, Wounded)
-│   ├── Bundles/                # Unity AssetBundles (intake vapor volume)
 │   ├── Models/
 │   │   ├── Airframe/           # F-4E exterior, canopy, cockpit & control surface .obj meshes
 │   │   └── Gear/               # Landing gear, wheel, door & clearance geometry

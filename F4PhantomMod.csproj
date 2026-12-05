@@ -54,9 +54,8 @@
     <EmbeddedResource Include="Assets\Textures\Effects\*.png" LogicalName="F4PhantomMod.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\Textures\UI\*.png" LogicalName="F4PhantomMod.%(Filename)%(Extension)" />
 
-    <!-- Audio & AssetBundles -->
+    <!-- Audio -->
     <EmbeddedResource Include="Assets\Audio\Engine\*.wav" LogicalName="F4PhantomMod.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Assets\Bundles\intake-volume.bundle" LogicalName="F4PhantomMod.intake-volume.bundle" />
     <EmbeddedResource Include="Assets\Audio\F4_WSO_Voices\**\*.wav" />
     <EmbeddedResource Include="Assets\Audio\F4_WSO_Voices\**\*.ogg" />
   </ItemGroup>
