@@ -45,7 +45,7 @@ Custom McDonnell Douglas **F-4E Phantom II** aircraft mod for **Nuclear Option**
    ```text
    <Nuclear Option>\BepInEx\plugins\F4PhantomMod\F4Music\
    ```
-   *(Personal music files are not included in this repository.)*
+  
 
 ## Building from Source
 Requires the **.NET SDK** (`netstandard2.1` target) and a local installation of **Nuclear Option** with **BepInEx 5**.
