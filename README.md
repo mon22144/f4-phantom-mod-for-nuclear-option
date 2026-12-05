@@ -1,9 +1,9 @@
-# F-4E Phantom II Mod for Nuclear Option
+# F-4 Phantom II Mod for Nuclear Option [ai aissisted]
 
-Custom McDonnell Douglas **F-4E Phantom II** aircraft mod for **Nuclear Option** (BepInEx 5).
+Custom McDonnell Douglas **F-4 Phantom II** aircraft mod for **Nuclear Option** (BepInEx 5).
 
 ## Features
-- Full 3D F-4E Phantom II airframe with PBR normal, specular/metallic, baked 3D ambient occlusion, articulated control surfaces, leading-edge slats, speedbrakes, tailhook, wing fold, and custom J79 exhaust & intake details.
+- Full 3D F-4 Phantom II airframe with PBR normal, specular/metallic, baked 3D ambient occlusion, articulated control surfaces, leading-edge slats, speedbrakes, tailhook, wing fold, and custom J79 exhaust & intake details.
 - Custom-built interactive 3D front cockpit with analog gauges, AN/APQ-120 radar display, AN/ALR-46 RWR, AN/ASG-22 gunsight, backlit side consoles, rearview mirrors, cockpit battle damage, and rear-cockpit WSO voice & tactical callout system.
 - Cold War external systems including the AN/ASQ-153 Pave Spike targeting pod, fuel dump, catapult effects, custom liveries, and an optional cockpit cassette player.
 
