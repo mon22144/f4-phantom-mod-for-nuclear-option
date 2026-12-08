@@ -217,6 +217,11 @@ namespace F4PhantomMod
             {
                 return;
             }
+            var visDn = align.Visual.GetComponent<F4DamageNode>();
+            if (visDn != null && (visDn.hasDetachedVisual || visDn.hasDetachedIntoDebrisClone))
+            {
+                return;
+            }
 
             if (align.Assembly != null)
             {

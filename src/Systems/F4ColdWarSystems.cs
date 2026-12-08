@@ -137,6 +137,164 @@ namespace F4PhantomMod
             }
         }
 
+        // =========================================================================
+        // 1B. F-4G WILD WEASEL V AN/APR-38 NOSE-CHIN JAMMER (REPLACES M61A1 VULCAN)
+        // =========================================================================
+        internal const string F4GJammerJsonKey = "F4G_APR38_ChinJammer";
+        internal const string F4GJammerMountName = "AN/APR-38 Wild Weasel Jammer (F-4G)";
+
+        private static WeaponMount CachedF4GJammerMount;
+
+        internal static bool IsF4GChinJammerMount(WeaponMount m)
+        {
+            if (m == null) return false;
+            if (string.Equals(m.jsonKey, F4GJammerJsonKey, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(m.name) && m.name.IndexOf("F4G_APR38", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(m.mountName) && m.mountName.IndexOf("APR-38", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        internal static WeaponMount EnsureF4GChinJammerMount(Encyclopedia enc)
+        {
+            if (CachedF4GJammerMount != null && CachedF4GJammerMount.prefab != null)
+                return CachedF4GJammerMount;
+
+            try
+            {
+                var allMounts = new List<WeaponMount>();
+                if (enc != null && enc.weaponMounts != null)
+                    allMounts.AddRange(enc.weaponMounts.Where(m => m != null));
+                try
+                {
+                    foreach (var m in Resources.FindObjectsOfTypeAll<WeaponMount>())
+                        if (m != null && !allMounts.Contains(m)) allMounts.Add(m);
+                }
+                catch { }
+
+                var existing = allMounts.FirstOrDefault(IsF4GChinJammerMount);
+                if (existing != null && existing.prefab != null)
+                {
+                    CachedF4GJammerMount = existing;
+                    return existing;
+                }
+
+                // Locate vanilla Medusa offensive directional JammingPod1 (contains JammingPod Weapon component)
+                WeaponMount srcMount =
+                    allMounts.FirstOrDefault(m =>
+                        m != null && m.prefab != null &&
+                        string.Equals(m.jsonKey, "JammingPod1", StringComparison.OrdinalIgnoreCase) &&
+                        m.prefab.GetComponentInChildren<JammingPod>(true) != null)
+                    ?? allMounts.FirstOrDefault(m =>
+                        m != null && m.prefab != null &&
+                        m.info != null && m.info.jammer &&
+                        m.prefab.GetComponentInChildren<JammingPod>(true) != null)
+                    ?? allMounts.FirstOrDefault(m =>
+                        m != null && m.prefab != null &&
+                        m.prefab.GetComponentInChildren<JammingPod>(true) != null);
+
+                if (srcMount == null || srcMount.prefab == null)
+                {
+                    Plugin.Log.LogWarning("[F-4G Jammer] Could not find vanilla JammingPod1 WeaponMount to clone.");
+                    return null;
+                }
+
+                // Clone donor JammingPod prefab to inherit authentic rangeFalloff curve, audio, & jamming logic
+                GameObject jamRoot = UnityEngine.Object.Instantiate(srcMount.prefab);
+                jamRoot.name = F4GJammerJsonKey + "_Prefab";
+                if (prefabHolder != null)
+                    jamRoot.transform.SetParent(prefabHolder.transform, false);
+                jamRoot.SetActive(false);
+
+                // Strip external pod AeroPart / colliders / rigidbody so the internal chin suite stays rigid in the nose
+                foreach (var col in jamRoot.GetComponentsInChildren<Collider>(true))
+                    if (col != null) UnityEngine.Object.DestroyImmediate(col);
+                foreach (var ap in jamRoot.GetComponentsInChildren<AeroPart>(true))
+                    if (ap != null) UnityEngine.Object.DestroyImmediate(ap);
+                foreach (var rb in jamRoot.GetComponentsInChildren<Rigidbody>(true))
+                    if (rb != null) UnityEngine.Object.DestroyImmediate(rb);
+
+                // Hide donor external pod shell meshes (keep AudioSource / ParticleSystem / LineRenderer / JammingPod intact)
+                foreach (var r in jamRoot.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer)
+                        continue;
+                    r.enabled = false;
+                    r.forceRenderingOff = true;
+                }
+
+                // Internal chin bay EW suite — no external pod geometry (housed cleanly inside the F-4's existing chin fairing)
+
+                // Configure clean WeaponInfo for HUD & WeaponSelector
+                WeaponInfo jamInfo = srcMount.info != null
+                    ? UnityEngine.Object.Instantiate(srcMount.info)
+                    : ScriptableObject.CreateInstance<WeaponInfo>();
+                jamInfo.name = "F4G_APR38_JammerInfo";
+                jamInfo.weaponName = "AN/APR-38 Wild Weasel Jammer";
+                jamInfo.shortName = "APR-38";
+                jamInfo.description =
+                    "F-4G Wild Weasel V nose-chin electronic warfare suite installed in place of the internal " +
+                    "M61A1 20mm Vulcan cannon. Directs high-power noise jamming at hostile SAM, ship, and fighter radars — " +
+                    "can be fired manually or operated automatically by your rear WSO (Wild Weasel Bear, toggle key ';').";
+                jamInfo.jammer = true;
+                jamInfo.gun = false;
+                jamInfo.bomb = false;
+                jamInfo.glideBomb = false;
+                jamInfo.missile = false;
+                jamInfo.nuclear = false;
+                jamInfo.cargo = false;
+                jamInfo.troops = false;
+                jamInfo.sling = false;
+                jamInfo.massPerRound = 0f;
+                jamInfo.costPerRound = 0f;
+
+                var jamPod = jamRoot.GetComponentInChildren<JammingPod>(true);
+                if (jamPod != null)
+                {
+                    jamPod.info = jamInfo;
+                    jamPod.ammo = 1;
+                }
+
+                WeaponMount newMount = UnityEngine.Object.Instantiate(srcMount);
+                newMount.name = F4GJammerJsonKey;
+                newMount.jsonKey = F4GJammerJsonKey;
+                newMount.mountName = F4GJammerMountName;
+                newMount.info = jamInfo;
+                newMount.ammo = 1;
+                newMount.emptyMass = 260f;
+                newMount.mass = 260f;
+                newMount.emptyCost = 2.5f;
+                newMount.drag = 0.008f;
+                newMount.emptyDrag = 0.008f;
+                newMount.RCS = 0.04f;
+                newMount.emptyRCS = 0.04f;
+                newMount.missileBay = false;
+                newMount.turret = false;
+                newMount.radar = false;
+                newMount.tailHook = true;
+                newMount.slingloadHook = false;
+                newMount.countermeasure = false;
+                newMount.colorable = false;
+                newMount.Cargo = false;
+                newMount.Troops = false;
+                newMount.GunAmmo = false;
+                newMount.prefab = jamRoot;
+
+                if (enc != null && enc.weaponMounts != null && !enc.weaponMounts.Contains(newMount))
+                {
+                    enc.weaponMounts.Add(newMount);
+                }
+
+                CachedF4GJammerMount = newMount;
+                Plugin.Log.LogInfo($"[F-4G Jammer] Registered {F4GJammerMountName} ({F4GJammerJsonKey}, mass={newMount.mass:F0}kg).");
+                return newMount;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[F-4G Jammer] Failed to create mount: " + ex);
+                return null;
+            }
+        }
+
         private static Material CreateColdWarLitMat(string name, Color color, float metallic, float smoothness, Color? emission = null)
         {
             Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");

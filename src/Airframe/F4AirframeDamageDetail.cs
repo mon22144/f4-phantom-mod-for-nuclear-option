@@ -22,8 +22,8 @@ namespace F4PhantomMod
             {
                 name = "F4E_Bulkhead_BayLinerMat"
             };
-            // Deep shadowed zinc-chromate primer / smoked titanium cavity tone so 3D metallic engines & ribs pop strongly
-            Color cavityTint = new Color(0.15f, 0.17f, 0.14f, 1f);
+            // Readable shadowed zinc-chromate primer / oxidized titanium interior bay tone so 3D ribs, spars & J79 barrels read clearly
+            Color cavityTint = new Color(0.46f, 0.49f, 0.40f, 1f);
             if (tex != null)
             {
                 mat.mainTexture = tex;
@@ -36,11 +36,13 @@ namespace F4PhantomMod
                 mat.SetTexture("_BumpMap", norm);
                 if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 1.25f);
             }
+            // Never enable _EMISSION alongside _NORMALMAP on URP/Lit (Nuclear Option strips that combo)
+            mat.DisableKeyword("_EMISSION");
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", cavityTint);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", cavityTint);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.32f);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.18f);
-            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.18f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.28f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.24f);
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.24f);
             if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", 0);
             F4BayLinerMaterial = mat;
             return F4BayLinerMaterial;
@@ -79,6 +81,7 @@ namespace F4PhantomMod
     {
         private static readonly Dictionary<string, ZoneBreachVariantSet> ZoneVariants = new Dictionary<string, ZoneBreachVariantSet>(StringComparer.Ordinal);
         private static readonly Dictionary<string, Mesh> FallbackBackingCache = new Dictionary<string, Mesh>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, Mesh> InnerHullCache = new Dictionary<string, Mesh>(StringComparer.Ordinal);
 
         public static bool SupportsSurgicalBreach(string zoneName)
         {
@@ -212,32 +215,25 @@ namespace F4PhantomMod
                 case "EngineAftRight":
                 {
                     float s = zoneName.EndsWith("Left", StringComparison.Ordinal) ? -1f : 1f;
+                    // Surgical cowling breaches exposing the 3D J79-GE-17A engine core while preserving forward/aft
+                    // structural rings, dorsal spine, and belly keel so the nacelle never dissolves into empty space.
                     return new[]
                     {
                         new BreachPocketSpec
                         {
-                            Center = new Vector3(s * 0.88f, 0.36f, -3.80f),
+                            Center = new Vector3(s * 0.90f, 0.36f, -3.66f),
                             AxisU = Vector3.forward, AxisV = Vector3.up,
-                            RadiusU = 0.94f, RadiusV = 0.38f,
-                            MinY = -0.12f, MaxY = 1.02f, MinZ = -4.88f, MaxZ = -2.72f, MinAbsX = 0.24f, MaxAbsX = 1.30f,
-                            StageMask = 2, Seed = s < 0 ? 1.9f : 4.2f, CurlHeight = 0.025f
+                            RadiusU = 0.62f, RadiusV = 0.28f,
+                            MinY = 0.02f, MaxY = 0.86f, MinZ = -4.42f, MaxZ = -2.90f, MinAbsX = 0.36f, MaxAbsX = 1.28f,
+                            StageMask = 2, Seed = s < 0 ? 1.9f : 4.2f, CurlHeight = 0.024f
                         },
                         new BreachPocketSpec
                         {
-                            Center = new Vector3(s * 0.46f, 0.95f, -3.76f),
+                            Center = new Vector3(s * 0.52f, 0.88f, -3.82f),
                             AxisU = Vector3.forward, AxisV = Vector3.right,
-                            RadiusU = 0.86f, RadiusV = 0.34f,
-                            MinY = 0.56f, MaxY = 1.65f, MinZ = -4.80f, MaxZ = -2.76f, MinAbsX = 0.14f, MaxAbsX = 0.88f,
-                            RequireUpperNormal = true, StageMask = 2, Seed = s < 0 ? 7.1f : 2.8f, CurlHeight = 0.026f
-                        },
-                        // Ventral/belly titanium cowling breach exposing lower J79 afterburner barrel in inverted crashes
-                        new BreachPocketSpec
-                        {
-                            Center = new Vector3(s * 0.52f, -0.14f, -3.80f),
-                            AxisU = Vector3.forward, AxisV = Vector3.right,
-                            RadiusU = 0.88f, RadiusV = 0.32f,
-                            MinY = -0.32f, MaxY = 0.22f, MinZ = -4.82f, MaxZ = -2.74f, MinAbsX = 0.16f, MaxAbsX = 0.92f,
-                            StageMask = 2, Seed = s < 0 ? 3.3f : 6.4f, CurlHeight = 0.024f
+                            RadiusU = 0.50f, RadiusV = 0.24f,
+                            MinY = 0.58f, MaxY = 1.30f, MinZ = -4.44f, MaxZ = -3.12f, MinAbsX = 0.20f, MaxAbsX = 0.90f,
+                            RequireUpperNormal = true, StageMask = 3, Seed = s < 0 ? 7.1f : 2.8f, CurlHeight = 0.024f
                         }
                     };
                 }
@@ -293,19 +289,19 @@ namespace F4PhantomMod
                     {
                         new BreachPocketSpec
                         {
-                            Center = new Vector3(0f, 1.88f, -6.52f),
+                            Center = new Vector3(0f, 1.92f, -6.58f),
                             AxisU = Vector3.forward, AxisV = Vector3.up,
-                            RadiusU = 0.68f, RadiusV = 0.34f,
-                            MinY = 1.46f, MaxY = 2.38f, MinZ = -7.38f, MaxZ = -5.58f, MinAbsX = 0f, MaxAbsX = 0.24f,
+                            RadiusU = 0.52f, RadiusV = 0.28f,
+                            MinY = 1.52f, MaxY = 2.38f, MinZ = -7.32f, MaxZ = -5.75f, MinAbsX = 0f, MaxAbsX = 0.24f,
                             StageMask = 2, Seed = 4.1f, CurlHeight = 0.018f
                         },
                         new BreachPocketSpec
                         {
-                            Center = new Vector3(0f, 2.20f, -7.02f),
+                            Center = new Vector3(0f, 2.48f, -7.28f),
                             AxisU = Vector3.forward, AxisV = Vector3.up,
-                            RadiusU = 0.48f, RadiusV = 0.26f,
-                            MinY = 1.80f, MaxY = 2.52f, MinZ = -7.65f, MaxZ = -6.25f, MinAbsX = 0f, MaxAbsX = 0.24f,
-                            StageMask = 3, Seed = 7.4f, CurlHeight = 0.018f
+                            RadiusU = 0.42f, RadiusV = 0.24f,
+                            MinY = 2.12f, MaxY = 2.86f, MinZ = -7.95f, MaxZ = -6.58f, MinAbsX = 0f, MaxAbsX = 0.24f,
+                            StageMask = 3, Seed = 7.4f, CurlHeight = 0.017f
                         }
                     };
 
@@ -711,6 +707,200 @@ namespace F4PhantomMod
             return false;
         }
 
+        private static bool ShouldGenerateConformalInnerHull(string partName, string zoneName)
+        {
+            if (string.IsNullOrEmpty(partName)) return false;
+            if (zoneName == "NozzleLeft" || zoneName == "NozzleRight") return false;
+            if (partName.StartsWith("F4E_Pylon_", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_Canopy", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_BoardingLadder", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_Gear", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_Wheel", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_Airbrake", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_AuxDoor", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_InletRamp", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_Slat_", StringComparison.Ordinal) ||
+                partName.StartsWith("F4E_Spoiler", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Auto-generates a strictly-interior conformal riveted zinc-chromate structural inner hull
+        /// directly from a zone or control surface mesh so NO battle-damage puncture anywhere on the
+        /// aircraft can ever show through to empty sky or ground, while keeping surgical 3D machinery
+        /// breach pockets open so the recessed J79 engines, fuel cells, and wing spars shine through.
+        /// </summary>
+        private static Mesh GetOrBuildConformalInnerHull(Mesh sourceMesh, string partName, string zoneName)
+        {
+            if (sourceMesh == null || !ShouldGenerateConformalInnerHull(partName, zoneName))
+                return null;
+            if (InnerHullCache.TryGetValue(partName, out Mesh cached))
+                return cached;
+
+            Vector3[] srcVerts = sourceMesh.vertices;
+            int[] srcTris = sourceMesh.triangles;
+            if (srcVerts == null || srcVerts.Length < 3 || srcTris == null || srcTris.Length < 3)
+                return null;
+
+            // 1. Accumulate smooth area-weighted normals across welded vertex positions so seams stay watertight
+            var smoothNorms = new Dictionary<long, Vector3>(srcVerts.Length);
+            for (int t = 0; t < srcTris.Length; t += 3)
+            {
+                Vector3 v0 = srcVerts[srcTris[t]];
+                Vector3 v1 = srcVerts[srcTris[t + 1]];
+                Vector3 v2 = srcVerts[srcTris[t + 2]];
+                Vector3 fn = Vector3.Cross(v1 - v0, v2 - v0);
+                if (fn.sqrMagnitude < 1e-12f) continue;
+
+                long k0 = QuantPosKey(v0), k1 = QuantPosKey(v1), k2 = QuantPosKey(v2);
+                smoothNorms[k0] = (smoothNorms.TryGetValue(k0, out var a0) ? a0 : Vector3.zero) + fn;
+                smoothNorms[k1] = (smoothNorms.TryGetValue(k1, out var a1) ? a1 : Vector3.zero) + fn;
+                smoothNorms[k2] = (smoothNorms.TryGetValue(k2, out var a2) ? a2 : Vector3.zero) + fn;
+            }
+
+            bool isVertFin = (zoneName == "TailFin" || zoneName == "TailFinCap" || partName == "F4E_Rudder_Pivot");
+            bool isThinSurf = (partName.StartsWith("F4E_Stab", StringComparison.Ordinal) ||
+                               partName.StartsWith("F4E_Flap", StringComparison.Ordinal) ||
+                               partName.StartsWith("F4E_Aileron", StringComparison.Ordinal) ||
+                               zoneName.StartsWith("WingTip", StringComparison.Ordinal) ||
+                               zoneName.StartsWith("Slat", StringComparison.Ordinal));
+            bool isWingBox = (zoneName.StartsWith("WingRoot", StringComparison.Ordinal) ||
+                              zoneName.StartsWith("WingInner", StringComparison.Ordinal) ||
+                              zoneName.StartsWith("WingOuter", StringComparison.Ordinal));
+            bool isCockpitFwd = (zoneName == "CockpitFwd");
+
+            // Exclude Stage-3 surgical breach pockets ONLY on zones with deep recessed 3D machinery behind them
+            // (TailFin keeps its full-height conformal shear web behind the 3D titanium spars!)
+            BreachPocketSpec[] carvePockets = (!isVertFin && SupportsSurgicalBreach(zoneName))
+                ? GetPocketsForZone(zoneName)
+                : null;
+
+            float baseInset = isVertFin ? 0.016f : (isThinSurf ? 0.006f : (isWingBox ? 0.010f : 0.020f));
+            Bounds mb = sourceMesh.bounds;
+            Vector3 bCenter = mb.center;
+
+            Vector3 InsetVertex(Vector3 v)
+            {
+                Vector3 n = smoothNorms.TryGetValue(QuantPosKey(v), out var sn) && sn.sqrMagnitude > 1e-10f
+                    ? sn.normalized
+                    : Vector3.up;
+
+                if (isVertFin)
+                {
+                    if (Mathf.Abs(v.x) <= 0.16f)
+                    {
+                        // Pull strictly into the vertical fin's center shear-web plane (zero poke-out even at 4cm fin tip!)
+                        return new Vector3(v.x * 0.22f, v.y - n.y * 0.006f, v.z - n.z * 0.006f);
+                    }
+                    return v - n * 0.018f;
+                }
+
+                if (isThinSurf)
+                {
+                    Vector3 pulled = v - n * baseInset;
+                    // Gentle 1.5% pull toward local surface center prevents sharp trailing edges from ever poking out
+                    return Vector3.Lerp(pulled, bCenter, 0.015f);
+                }
+
+                if (isWingBox)
+                {
+                    // Clamp Y inset so upper/lower wing skins never cross near thin trailing/leading edges
+                    float dy = -n.y * baseInset;
+                    return new Vector3(v.x - n.x * (baseInset * 0.65f), v.y + dy, v.z - n.z * (baseInset * 0.65f));
+                }
+
+                return v - n * baseInset;
+            }
+
+            var outV = new List<Vector3>(srcTris.Length);
+            var outN = new List<Vector3>(srcTris.Length);
+            var outUV = new List<Vector2>(srcTris.Length);
+            var outT = new List<int>(srcTris.Length);
+
+            // Map every inner hull triangle cleanly into the riveted olive zinc-chromate panel strip of f4e_damage_internal.png
+            const float uvU0 = 0.02f, uvU1 = 0.98f;
+            const float uvV0 = 0.768f, uvV1 = 0.952f;
+            const float tileScale = 1.05f;
+
+            for (int t = 0; t < srcTris.Length; t += 3)
+            {
+                Vector3 v0 = srcVerts[srcTris[t]];
+                Vector3 v1 = srcVerts[srcTris[t + 1]];
+                Vector3 v2 = srcVerts[srcTris[t + 2]];
+                Vector3 rawCross = Vector3.Cross(v1 - v0, v2 - v0);
+                if (rawCross.sqrMagnitude < 1e-10f) continue;
+                Vector3 rawN = rawCross.normalized;
+                Vector3 c = (v0 + v1 + v2) * (1f / 3f);
+
+                // Strictly keep CockpitFwd's open cockpit canopy & windshield bay (Z=2.20..6.32) 100% clear for pilot & WSO visibility
+                if (isCockpitFwd && c.z >= 2.20f && c.z <= 6.32f && c.y >= 0.20f)
+                    continue;
+
+                // Keep external weapon pylon stubs out of the inner hull
+                if (!isThinSurf && !isVertFin && c.y < -0.26f && (Mathf.Abs(c.x) < 0.25f || Mathf.Abs(c.x) > 1.85f))
+                    continue;
+
+                // Keep recessed 3D machinery windows (J79 bays, dorsal fuel cells, wingbox spars) open
+                if (carvePockets != null && TryEvalInsideCut(carvePockets, stage: 3, c, rawN, out _))
+                    continue;
+
+                Vector3 p0 = InsetVertex(v0);
+                Vector3 p1 = InsetVertex(v1);
+                Vector3 p2 = InsetVertex(v2);
+
+                Vector3 newCross = Vector3.Cross(p1 - p0, p2 - p0);
+                if (newCross.sqrMagnitude < 1e-10f) continue;
+                Vector3 newN = newCross.normalized;
+                // Skip inverted/collapsed slivers near razor-thin edges
+                if (Vector3.Dot(newN, rawN) < 0.15f) continue;
+
+                // Triplanar local UV without wrap-seam distortion across a triangle
+                float ax = Mathf.Abs(rawN.x), ay = Mathf.Abs(rawN.y), az = Mathf.Abs(rawN.z);
+                Vector2 Proj(Vector3 p)
+                {
+                    if (ax >= ay && ax >= az) return new Vector2(p.z * tileScale, p.y * tileScale);
+                    if (ay >= ax && ay >= az) return new Vector2(p.x * tileScale, p.z * tileScale);
+                    return new Vector2(p.x * tileScale, p.y * tileScale);
+                }
+
+                Vector2 q0 = Proj(p0), q1 = Proj(p1), q2 = Proj(p2);
+                Vector2 qBase = new Vector2(Mathf.Floor((q0.x + q1.x + q2.x) / 3f), Mathf.Floor((q0.y + q1.y + q2.y) / 3f));
+                Vector2 MapUV(Vector2 q)
+                {
+                    float lu = Mathf.Clamp01(q.x - qBase.x);
+                    float lv = Mathf.Clamp01(q.y - qBase.y);
+                    return new Vector2(Mathf.Lerp(uvU0, uvU1, lu), Mathf.Lerp(uvV0, uvV1, lv));
+                }
+
+                int idx = outV.Count;
+                outV.Add(p0); outV.Add(p1); outV.Add(p2);
+                outN.Add(newN); outN.Add(newN); outN.Add(newN);
+                outUV.Add(MapUV(q0)); outUV.Add(MapUV(q1)); outUV.Add(MapUV(q2));
+                outT.Add(idx); outT.Add(idx + 1); outT.Add(idx + 2);
+            }
+
+            if (outV.Count < 3)
+            {
+                InnerHullCache[partName] = null;
+                return null;
+            }
+
+            var mesh = new Mesh { name = partName + "_InnerHullMesh" };
+            if (outV.Count > 65000)
+                mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(outV);
+            mesh.SetNormals(outN);
+            mesh.SetUVs(0, outUV);
+            mesh.SetTriangles(outT, 0);
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            InnerHullCache[partName] = mesh;
+            return mesh;
+        }
+
         public static void AttachInternalBay(
             Transform zoneTransform,
             Mesh sourceMesh,
@@ -722,8 +912,6 @@ namespace F4PhantomMod
                 return;
 
             string zoneName = StripZonePrefix(partName);
-            if (!SupportsSurgicalBreach(zoneName))
-                return;
 
             var liner = new F4Loader.CockpitMeshBuilder();
             var hw = new F4Loader.CockpitMeshBuilder();
@@ -828,40 +1016,52 @@ namespace F4PhantomMod
                 case "EngineAftRight":
                 {
                     float s = zoneName.EndsWith("Left", StringComparison.Ordinal) ? -1f : 1f;
-                    float ex = s * 0.50f;
-                    float ey = 0.18f;
+                    // Exact real J79-GE-17A centerline matching F4J79ExhaustDetail.GetJ79AxisPoint (±0.648, 0.185)
+                    // Every box & cylinder below is verified strictly inside f4e_phantom.obj's measured (X,Y,Z) envelope!
+                    float ex = s * 0.648f;
+                    float ey = 0.185f;
 
-                    // Internal Centerline Keel + Upper Deck + Angled Core Baffle (exposes J79 from top, side & inverted belly!)
-                    liner.AxisBox(new Vector3(s * 0.08f, 0.38f, -3.82f), new Vector3(0.06f, 1.18f, 2.38f), uvBayPanel);
-                    liner.AxisBox(new Vector3(s * 0.48f, 0.66f, -3.82f), new Vector3(0.78f, 0.04f, 2.36f), uvBayPanel);
-                    liner.AxisBox(new Vector3(s * 0.24f, 0.12f, -3.82f), new Vector3(0.28f, 0.52f, 2.34f), uvBayPanel);
-                    liner.AxisBox(new Vector3(s * 0.48f, 0.28f, -2.64f), new Vector3(0.76f, 0.86f, 0.05f), uvBayPanel);
-                    liner.AxisBox(new Vector3(s * 0.48f, 0.28f, -5.00f), new Vector3(0.76f, 0.86f, 0.05f), uvBayPanel);
+                    // Complete full-height recessed titanium engine-bay trough (ZERO see-through from top, side, aft, or belly!)
+                    // 1) Full-height centerline titanium keel firewall (X=[0.02..0.10], Y=[-0.10..+1.46], Z=[-4.82..-2.62])
+                    liner.AxisBox(new Vector3(s * 0.06f, 0.68f, -3.72f), new Vector3(0.08f, 1.56f, 2.20f), uvBayPanel);
+                    // 2) Ventral heat-shield cradle floor directly below J79 (Y=[-0.15..-0.11], X=[0.04..0.94] — blocks AIM-7 & ground!)
+                    liner.AxisBox(new Vector3(s * 0.49f, -0.13f, -3.72f), new Vector3(0.90f, 0.04f, 2.18f), uvBayPanel);
+                    // 3) Upper dorsal firewall deck (Y=0.66, X=[0.04..0.78]) & upper dorsal spine core (X=[0.06..0.44], Y=[0.68..1.42])
+                    liner.AxisBox(new Vector3(s * 0.41f, 0.66f, -3.72f), new Vector3(0.74f, 0.05f, 2.18f), uvBayPanel);
+                    liner.AxisBox(new Vector3(s * 0.25f, 1.05f, -3.72f), new Vector3(0.38f, 0.74f, 2.16f), uvBayPanel);
+                    // 4) Inner engine trough baffle behind J79 barrel
+                    liner.AxisBox(new Vector3(s * 0.22f, 0.26f, -3.72f), new Vector3(0.28f, 0.76f, 2.16f), uvBayPanel);
+                    // 5) Stepped forward (Z=-2.64) and aft (Z=-4.78) titanium station bulkheads conforming to hull taper
+                    liner.AxisBox(new Vector3(s * 0.44f, 0.36f, -2.64f), new Vector3(0.78f, 0.96f, 0.05f), uvBayPanel);
+                    liner.AxisBox(new Vector3(s * 0.24f, 1.04f, -2.64f), new Vector3(0.38f, 0.68f, 0.05f), uvBayPanel);
+                    liner.AxisBox(new Vector3(s * 0.44f, 0.32f, -4.78f), new Vector3(0.76f, 0.86f, 0.05f), uvBayPanel);
 
-                    // Massive 3D J79-GE-17A Combustor, Turbine & Afterburner Diffuser Barrel + 8 Inconel Flange Rings
-                    hw.Cylinder(new Vector3(ex, ey, -3.82f), 0.325f, 2.34f, 2, 20, uvJ79Hot);
+                    // Massive 3D J79-GE-17A Combustor, Turbine & Afterburner Barrel aligned flush with nozzle & exhaust interior
+                    hw.Cylinder(new Vector3(ex, ey, -3.69f), 0.315f, 2.10f, 2, 22, uvJ79Hot);
                     for (int r = 0; r < 8; r++)
-                        hw.Cylinder(new Vector3(ex, ey, -4.86f + r * 0.30f), 0.348f, 0.038f, 2, 20, uvTiFlange);
-                    hw.Cylinder(new Vector3(ex, ey, -4.92f), 0.16f, 0.32f, 2, 14, uvJ79Hot);
+                        hw.Cylinder(new Vector3(ex, ey, -4.55f + r * 0.260f), 0.335f, 0.036f, 2, 22, uvTiFlange);
+                    // Rear turbine diffuser collar joining Z=-4.72 nozzle
+                    hw.Cylinder(new Vector3(ex, ey, -4.70f), 0.322f, 0.12f, 2, 20, uvTiFlange);
 
-                    // 5 Transverse Horseshoe Nacelle Frames
-                    float[] engZs = { -4.68f, -4.25f, -3.82f, -3.38f, -2.92f };
+                    // 6 Transverse Horseshoe Titanium Nacelle C-Frames strictly inside hull contour
+                    float[] engZs = { -4.52f, -4.16f, -3.80f, -3.44f, -3.08f, -2.74f };
                     for (int f = 0; f < engZs.Length; f++)
                     {
-                        hw.AxisBox(new Vector3(ex, 0.52f, engZs[f]), new Vector3(0.68f, 0.52f, 0.028f), uvSparWeb);
-                        hw.AxisBox(new Vector3(ex + s * 0.30f, 0.16f, engZs[f]), new Vector3(0.14f, 0.44f, 0.028f), uvTiFlange);
+                        hw.AxisBox(new Vector3(s * 0.48f, 0.56f, engZs[f]), new Vector3(0.64f, 0.36f, 0.030f), uvSparWeb);
+                        hw.AxisBox(new Vector3(s * 0.90f, 0.19f, engZs[f]), new Vector3(0.10f, 0.44f, 0.028f), uvTiFlange);
                     }
 
-                    // 5 Longitudinal Titanium Stringers + 3 Braided Fuel/Afterburner Spray Manifold Pipes
-                    hw.AxisBox(new Vector3(ex,            ey + 0.38f, -3.82f), new Vector3(0.030f, 0.030f, 2.34f), uvTiFlange);
-                    hw.AxisBox(new Vector3(ex + s * 0.30f, ey + 0.26f, -3.82f), new Vector3(0.028f, 0.028f, 2.34f), uvTiFlange);
-                    hw.AxisBox(new Vector3(ex + s * 0.36f, ey + 0.00f, -3.82f), new Vector3(0.030f, 0.030f, 2.34f), uvTiFlange);
-                    hw.AxisBox(new Vector3(ex + s * 0.28f, ey - 0.24f, -3.82f), new Vector3(0.028f, 0.028f, 2.34f), uvTiFlange);
-                    hw.AxisBox(new Vector3(ex,            ey - 0.34f, -3.82f), new Vector3(0.030f, 0.030f, 2.34f), uvTiFlange);
+                    // 5 Longitudinal Titanium Stringers + 4 Braided Fuel / Hydraulic / AB Spray Manifold Pipes
+                    hw.AxisBox(new Vector3(ex,            ey + 0.35f, -3.69f), new Vector3(0.030f, 0.030f, 2.10f), uvTiFlange);
+                    hw.AxisBox(new Vector3(ex + s * 0.26f, ey + 0.22f, -3.69f), new Vector3(0.028f, 0.028f, 2.10f), uvTiFlange);
+                    hw.AxisBox(new Vector3(ex + s * 0.32f, ey + 0.00f, -3.69f), new Vector3(0.028f, 0.028f, 2.10f), uvTiFlange);
+                    hw.AxisBox(new Vector3(ex + s * 0.24f, ey - 0.22f, -3.69f), new Vector3(0.028f, 0.028f, 2.10f), uvTiFlange);
+                    hw.AxisBox(new Vector3(s * 0.34f,      0.96f,      -3.69f), new Vector3(0.032f, 0.032f, 2.10f), uvTiFlange);
 
-                    hw.CylinderBetween(new Vector3(ex + s * 0.34f, ey + 0.16f, -4.96f), new Vector3(ex + s * 0.34f, ey + 0.16f, -2.68f), 0.019f, 8, uvSparWeb);
-                    hw.CylinderBetween(new Vector3(ex + s * 0.35f, ey - 0.12f, -4.96f), new Vector3(ex + s * 0.35f, ey - 0.12f, -2.68f), 0.017f, 8, uvVulcanSteel);
-                    hw.CylinderBetween(new Vector3(ex + s * 0.08f, ey - 0.35f, -4.96f), new Vector3(ex + s * 0.08f, ey - 0.35f, -2.68f), 0.016f, 8, uvSparWeb);
+                    hw.CylinderBetween(new Vector3(ex + s * 0.31f, ey + 0.14f, -4.64f), new Vector3(ex + s * 0.31f, ey + 0.14f, -2.68f), 0.018f, 8, uvSparWeb);
+                    hw.CylinderBetween(new Vector3(ex + s * 0.32f, ey - 0.11f, -4.64f), new Vector3(ex + s * 0.32f, ey - 0.11f, -2.68f), 0.017f, 8, uvVulcanSteel);
+                    hw.CylinderBetween(new Vector3(ex + s * 0.12f, ey + 0.34f, -4.64f), new Vector3(ex + s * 0.12f, ey + 0.34f, -2.68f), 0.017f, 8, uvTiFlange);
+                    hw.CylinderBetween(new Vector3(ex - s * 0.08f, ey - 0.31f, -4.64f), new Vector3(ex - s * 0.08f, ey - 0.31f, -2.68f), 0.016f, 8, uvSparWeb);
                     break;
                 }
 
@@ -909,20 +1109,69 @@ namespace F4PhantomMod
 
                 case "TailFin":
                 {
-                    // Solid center shear-web fin wall strictly inside thin 9cm fin thickness (|x| <= 0.045m) + swept Ti spars
-                    liner.AxisBox(new Vector3(0f, 1.92f, -6.58f), new Vector3(0.022f, 0.94f, 1.45f), uvBayPanel);
-                    hw.CylinderBetween(new Vector3(0f, 1.48f, -5.75f), new Vector3(0f, 2.38f, -6.48f), 0.016f, 8, uvTiFlange);
-                    hw.CylinderBetween(new Vector3(0f, 1.48f, -6.32f), new Vector3(0f, 2.38f, -6.96f), 0.017f, 8, uvSparWeb);
-                    hw.CylinderBetween(new Vector3(0f, 1.48f, -6.88f), new Vector3(0f, 2.38f, -7.40f), 0.015f, 8, uvTiFlange);
-                    for (int h = 0; h < 3; h++)
+                    // Full-height swept titanium vertical stabilizer torque-box skeleton (Y = 1.32..3.08m),
+                    // strictly clamped inside the thin upper fin cross-section (|X| <= 0.012m) + backed by full conformal F4E_InnerHull!
+                    // 4 Full-Height Swept Main & Rear Titanium Spars following the real 45° F-4E fin leading/trailing sweep
+                    hw.CylinderBetween(new Vector3(0f, 1.34f, -5.25f), new Vector3(0f, 3.04f, -7.68f), 0.009f, 8, uvTiFlange);
+                    hw.CylinderBetween(new Vector3(0f, 1.34f, -5.98f), new Vector3(0f, 3.08f, -7.96f), 0.011f, 8, uvSparWeb);
+                    hw.CylinderBetween(new Vector3(0f, 1.34f, -6.70f), new Vector3(0f, 3.08f, -8.28f), 0.011f, 8, uvTiFlange);
+                    hw.CylinderBetween(new Vector3(0f, 1.34f, -7.38f), new Vector3(0f, 3.06f, -8.58f), 0.009f, 8, uvSparWeb);
+
+                    // 7 Horizontal Swept Airfoil Ribs spanning root (Y=1.46) all the way up to fin cap (Y=2.98)
+                    for (int h = 0; h < 7; h++)
                     {
-                        float hy = 1.62f + h * 0.30f;
-                        float t = (hy - 1.48f) / 0.90f;
-                        float zF = Mathf.Lerp(-5.80f, -6.52f, t);
-                        float zA = Mathf.Lerp(-6.85f, -7.36f, t);
-                        hw.CylinderBetween(new Vector3(0f, hy, zF), new Vector3(0f, hy, zA), 0.014f, 6, uvSparWeb);
+                        float t = h / 6f;
+                        float hy = Mathf.Lerp(1.46f, 2.98f, t);
+                        float zF = Mathf.Lerp(-5.36f, -7.64f, t);
+                        float zA = Mathf.Lerp(-7.42f, -8.54f, t);
+                        float rRib = Mathf.Lerp(0.011f, 0.008f, t);
+                        hw.CylinderBetween(new Vector3(0f, hy, zF), new Vector3(0f, hy, zA), rRib, 6, uvSparWeb);
                     }
-                    hw.CylinderBetween(new Vector3(0f, 1.56f, -7.02f), new Vector3(0f, 2.24f, -7.42f), 0.016f, 8, uvVulcanSteel);
+                    // Rudder hydraulic power control actuator cylinder & pushrod at lower aft torque box
+                    hw.CylinderBetween(new Vector3(0f, 1.48f, -7.15f), new Vector3(0f, 2.38f, -7.82f), 0.012f, 8, uvVulcanSteel);
+                    break;
+                }
+
+                case "TailFinCap":
+                {
+                    // Upper vertical stabilizer fin-cap titanium spar & AN/APS-107 RHAW fairing module
+                    hw.CylinderBetween(new Vector3(0f, 2.66f, -7.45f), new Vector3(0f, 3.28f, -8.05f), 0.010f, 6, uvTiFlange);
+                    hw.CylinderBetween(new Vector3(0f, 2.66f, -8.10f), new Vector3(0f, 3.28f, -8.52f), 0.010f, 6, uvSparWeb);
+                    hw.CylinderBetween(new Vector3(0f, 2.95f, -7.52f), new Vector3(0f, 2.95f, -8.48f), 0.009f, 6, uvVulcanSteel);
+                    break;
+                }
+
+                case "F4E_StabL_Pivot":
+                case "F4E_StabR_Pivot":
+                {
+                    // All-moving stabilator main titanium torque spar & 4 swept chordwise ribs (local pivot space)
+                    float s = partName.EndsWith("L_Pivot", StringComparison.Ordinal) ? -1f : 1f;
+                    hw.CylinderBetween(new Vector3(s * 0.05f, -0.02f, 0.08f), new Vector3(s * 1.82f, -0.72f, -0.78f), 0.022f, 8, uvTiFlange);
+                    hw.CylinderBetween(new Vector3(s * 0.05f, -0.02f, -0.45f), new Vector3(s * 1.78f, -0.70f, -1.16f), 0.016f, 8, uvSparWeb);
+                    for (int ri = 0; ri < 4; ri++)
+                    {
+                        float t = (ri + 1) / 5f;
+                        float rx = s * Mathf.Lerp(0.18f, 1.68f, t);
+                        float ry = Mathf.Lerp(-0.08f, -0.66f, t);
+                        float zF = Mathf.Lerp(0.55f, -0.42f, t);
+                        float zA = Mathf.Lerp(-0.98f, -1.32f, t);
+                        hw.CylinderBetween(new Vector3(rx, ry, zF), new Vector3(rx, ry, zA), 0.010f, 6, uvSparWeb);
+                    }
+                    break;
+                }
+
+                case "F4E_Rudder_Pivot":
+                {
+                    // Vertical rudder hinge torque tube & 4 horizontal airfoil ribs (local pivot space)
+                    hw.CylinderBetween(new Vector3(0f, -0.68f, 0.24f), new Vector3(0f, 0.70f, -0.08f), 0.014f, 8, uvTiFlange);
+                    for (int ri = 0; ri < 4; ri++)
+                    {
+                        float t = ri / 3f;
+                        float ry = Mathf.Lerp(-0.52f, 0.56f, t);
+                        float zF = Mathf.Lerp(0.20f, -0.05f, t);
+                        float zA = Mathf.Lerp(-0.24f, -0.56f, t);
+                        hw.CylinderBetween(new Vector3(0f, ry, zF), new Vector3(0f, ry, zA), 0.009f, 6, uvSparWeb);
+                    }
                     break;
                 }
 
@@ -1055,7 +1304,9 @@ namespace F4PhantomMod
                 }
             }
 
-            if (liner.V.Count < 3 && hw.V.Count < 3)
+            Mesh innerHullMesh = GetOrBuildConformalInnerHull(sourceMesh, partName, zoneName);
+
+            if (liner.V.Count < 3 && hw.V.Count < 3 && innerHullMesh == null)
                 return;
 
             var bayRoot = new GameObject("F4E_InternalBay") { layer = layer };
@@ -1064,6 +1315,8 @@ namespace F4PhantomMod
             bayRoot.transform.localRotation = Quaternion.identity;
             bayRoot.transform.localScale = Vector3.one;
 
+            if (innerHullMesh != null)
+                CreateChildMeshObj(bayRoot.transform, layer, "F4E_BayInnerHull", innerHullMesh, F4Loader.GetOrCreateBayLinerMaterial());
             if (liner.V.Count >= 3)
                 CreateChildMeshObj(bayRoot.transform, layer, "F4E_BayLiner", liner.ToMesh(zoneName + "_BayLinerMesh"), F4Loader.GetOrCreateBayLinerMaterial());
             if (hw.V.Count >= 3)
@@ -1279,6 +1532,8 @@ namespace F4PhantomMod
                 case "F4E_GearDoorNoseFwd_Pivot":  hpThreshold = 26f; return true;
                 case "F4E_GearDoorL_Pivot":
                 case "F4E_GearDoorR_Pivot":        hpThreshold = 25f; return true;
+                case "F4E_GearDoorUpperL_Pivot":
+                case "F4E_GearDoorUpperR_Pivot":   hpThreshold = 24f; return true;
                 case "F4E_GearDoorNose_Pivot":     hpThreshold = 24f; return true;
                 case "F4E_Zone_SlatOuterLeft":
                 case "F4E_Zone_SlatOuterRight":    hpThreshold = 23f; majorPiece = true; return true;

@@ -164,12 +164,9 @@ namespace F4PhantomMod
             mat.mainTexture = f4J79IntakeAlbedoTex;
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", f4J79IntakeAlbedoTex);
             if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", f4J79IntakeAlbedoTex);
-            if (mat.HasProperty("_BumpMap"))
-            {
-                mat.EnableKeyword("_NORMALMAP");
-                mat.SetTexture("_BumpMap", f4J79IntakeNormalTex);
-                if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 1.15f);
-            }
+            // Nuclear Option strips (_NORMALMAP + _EMISSION) from URP/Lit; keep compiled (_EMISSION) variant
+            // so the J79 compressor fan blades remain visible inside shadowed intake ducts on every GPU/API.
+            mat.DisableKeyword("_NORMALMAP");
             Color baseColor = new Color(0.96f, 0.97f, 1.00f, 1f);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);

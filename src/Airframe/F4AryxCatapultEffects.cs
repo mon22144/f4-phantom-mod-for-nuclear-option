@@ -993,6 +993,7 @@ namespace F4PhantomMod
             {
                 launchElapsed = 0f;
                 TriggerLaunchIgnitionEffects(isPlayer, inCockpit);
+                if (isPlayer) F4WsoVoiceController.NotifyCarrierCatShot();
             }
 
             if (engaged)

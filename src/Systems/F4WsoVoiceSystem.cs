@@ -61,12 +61,29 @@ namespace F4PhantomMod
         private static readonly string[] KnownEventTags =
         {
             "contact_bandit_multi",
+            "sys_both_engines_out",
+            "wso_bailout_wounded",
+            "wso_jam_target_blind",
+            "wso_jam_locked_tgt",
+            "wso_jam_cap_ready",
+            "wso_jam_engaging",
+            "wso_jam_cap_low",
+            "wso_jam_online",
+            "wso_jam_off",
+            "warn_friendly_fire",
             "evade_break_right",
+            "bda_nuke_detonate",
+            "carrier_hook_down",
+            "flow_hard_landing",
+            "warn_fuel_starved",
             "evade_break_left",
             "sys_avionics_out",
+            "flow_wing_unfold",
+            "carrier_cat_shot",
             "sys_engine_fire",
             "sys_canopy_gone",
             "wounded_breathe",
+            "wso_check_pilot",
             "bda_winchester",
             "contact_bandit",
             "flow_touchdown",
@@ -74,6 +91,10 @@ namespace F4PhantomMod
             "flow_low_level",
             "missile_launch",
             "sys_comp_stall",
+            "bda_sam_killed",
+            "sys_engine_out",
+            "flow_music_on",
+            "warn_cm_empty",
             "evade_defend",
             "flow_gear_up",
             "flow_startup",
@@ -82,11 +103,13 @@ namespace F4PhantomMod
             "wounded_pain",
             "bda_guns_dry",
             "mood_recover",
+            "carrier_trap",
             "contact_sam",
             "evade_chaff",
             "evade_flare",
             "six_warning",
             "warn_pull_up",
+            "wpn_rockets",
             "warn_over_g",
             "warn_bingo",
             "warn_eject",
@@ -96,6 +119,7 @@ namespace F4PhantomMod
             "wpn_pickle",
             "flow_chute",
             "flow_mach1",
+            "flow_mach2",
             "hit_react",
             "wpn_rifle",
             "alt_close",
@@ -127,13 +151,28 @@ namespace F4PhantomMod
         // Used ONLY when a combat tag has zero recorded files across all 4 mood folders.
         private static readonly Dictionary<string, string[]> SecondaryTagFallbacks = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            { "sam_launch",      new[] { "missile_launch", "spike", "contact_sam" } },
-            { "missile_launch",  new[] { "spike" } },
-            { "multi_launch",    new[] { "missile_launch", "spike" } },
-            { "six_warning",     new[] { "contact_bandit" } },
-            { "wounded_pain",    new[] { "hit_react" } },
-            { "sys_canopy_gone", new[] { "hit_react" } },
-            { "wpn_nuke",        new[] { "wpn_pickle" } }
+            { "sam_launch",           new[] { "missile_launch", "spike", "contact_sam" } },
+            { "missile_launch",       new[] { "spike" } },
+            { "multi_launch",         new[] { "missile_launch", "spike" } },
+            { "six_warning",          new[] { "contact_bandit" } },
+            { "wounded_pain",         new[] { "hit_react" } },
+            { "sys_canopy_gone",      new[] { "hit_react" } },
+            { "wpn_nuke",             new[] { "wpn_pickle" } },
+            { "bda_sam_killed",       new[] { "bda_hit" } },
+            { "sys_both_engines_out", new[] { "sys_engine_out", "sys_engine_fire" } },
+            { "sys_engine_out",       new[] { "sys_engine_fire" } },
+            { "wso_bailout_wounded",  new[] { "warn_eject" } },
+            { "wso_check_pilot",      new[] { "hit_react" } },
+            { "flow_hard_landing",    new[] { "flow_touchdown" } },
+            { "carrier_trap",         new[] { "flow_touchdown" } },
+            { "warn_cm_empty",        new[] { "evade_defend" } },
+            { "wso_jam_online",       new[] { "flow_scope_hot", "ack" } },
+            { "wso_jam_off",          new[] { "ack" } },
+            { "wso_jam_engaging",     new[] { "evade_chaff", "contact_sam" } },
+            { "wso_jam_locked_tgt",   new[] { "ack", "evade_chaff" } },
+            { "wso_jam_target_blind", new[] { "threat_clear", "bda_hit" } },
+            { "wso_jam_cap_low",      new[] { "warn_cm_empty", "evade_defend" } },
+            { "wso_jam_cap_ready",    new[] { "ack", "flow_scope_hot" } }
         };
 
         private static readonly Dictionary<string, string> SubtitleLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -142,10 +181,17 @@ namespace F4PhantomMod
             { "flow_gear_up",         "Gear up" },
             { "flow_scope_hot",       "Radar's up, scanning" },
             { "flow_mach1",           "Past Mach 1 — supersonic" },
+            { "flow_mach2",           "Mach 2! She's hauling!" },
             { "flow_chute",           "Drag chute deployed" },
             { "flow_low_level",       "In the weeds" },
             { "flow_rtb",             "RTB, heading home" },
             { "flow_touchdown",       "Touchdown" },
+            { "flow_hard_landing",    "Hard landing — check the gear!" },
+            { "flow_wing_unfold",     "Wings spread and locked" },
+            { "flow_music_on",        "Turn that up — love this track!" },
+            { "carrier_cat_shot",     "Salute! Here we go!" },
+            { "carrier_hook_down",    "Hook's down, ready for the wire" },
+            { "carrier_trap",         "Caught the wire! Good trap!" },
             { "ack",                  "Copy" },
             { "mood_recover",         "Catching breath" },
             { "spike",                "Spike on RWR" },
@@ -163,9 +209,12 @@ namespace F4PhantomMod
             { "wpn_magnum",           "Magnum" },
             { "wpn_rifle",            "Rifle" },
             { "wpn_pickle",           "Pickle, bombs away" },
+            { "wpn_rockets",          "Rockets away!" },
             { "wpn_nuke",             "Special weapon away!" },
             { "wpn_guns",             "Guns" },
             { "bda_splash",           "Splash one!" },
+            { "bda_sam_killed",       "Shack! SAM site destroyed!" },
+            { "bda_nuke_detonate",    "Flash! Flash! Nuclear detonation!" },
             { "bda_hit",              "Direct hit" },
             { "bda_miss",             "No joy, missed" },
             { "bda_winchester",       "Winchester" },
@@ -173,22 +222,36 @@ namespace F4PhantomMod
             { "contact_bandit",       "Bandit" },
             { "contact_bandit_multi", "Multiple bandits!" },
             { "contact_sam",          "SAM threat" },
-            { "six_warning",       "Check six!" },
-            { "hit_react",         "We're hit!" },
-            { "wounded_pain",      "I'm hit!" },
-            { "wounded_breathe",   "..." },
-            { "sys_engine_fire",   "Engine fire!" },
-            { "sys_comp_stall",    "Compressor stall!" },
-            { "sys_avionics_out",  "Lost radar / RWR!" },
-            { "sys_canopy_gone",   "Canopy shattered!" },
-            { "warn_pull_up",      "Pull up!" },
-            { "warn_over_g",       "Watch the G's!" },
-            { "warn_bingo",        "Bingo fuel" },
-            { "warn_eject",        "EJECT! EJECT!" },
-            { "alt_high",          "high" },
-            { "alt_low",           "low" },
-            { "alt_level",         "level" },
-            { "alt_close",         "close" },
+            { "six_warning",          "Check six!" },
+            { "hit_react",            "We're hit!" },
+            { "wounded_pain",         "I'm hit!" },
+            { "wounded_breathe",      "..." },
+            { "wso_check_pilot",      "Pilot! You okay up there?!" },
+            { "wso_bailout_wounded",  "I'm hit too bad — bailing out!" },
+            { "wso_jam_online",       "APR-38 hot — Wild Weasel jammer standing by" },
+            { "wso_jam_off",          "APR-38 standby — you've got the jammer" },
+            { "wso_jam_engaging",     "Music's on — jamming hostile radar!" },
+            { "wso_jam_locked_tgt",   "Copy, burning your locked emitter!" },
+            { "wso_jam_target_blind", "Radar's blinded — take the shot!" },
+            { "wso_jam_cap_low",      "Capacitor low — cooling the jammer!" },
+            { "wso_jam_cap_ready",    "Capacitor's up — jammer back hot!" },
+            { "sys_engine_fire",      "Engine fire!" },
+            { "sys_engine_out",       "Lost an engine! Down to one!" },
+            { "sys_both_engines_out", "Both engines are out!" },
+            { "sys_comp_stall",       "Compressor stall!" },
+            { "sys_avionics_out",     "Lost radar / RWR!" },
+            { "sys_canopy_gone",      "Canopy shattered!" },
+            { "warn_pull_up",         "Pull up!" },
+            { "warn_over_g",          "Watch the G's!" },
+            { "warn_bingo",           "Bingo fuel" },
+            { "warn_fuel_starved",    "Negative G — fuel starvation!" },
+            { "warn_cm_empty",        "Countermeasures dry! Kinematically defeat it!" },
+            { "warn_friendly_fire",   "Check fire! That's a friendly!" },
+            { "warn_eject",           "EJECT! EJECT!" },
+            { "alt_high",             "high" },
+            { "alt_low",              "low" },
+            { "alt_level",            "level" },
+            { "alt_close",            "close" },
             { "clock_01", "1 o'clock" }, { "clock_02", "2 o'clock" }, { "clock_03", "3 o'clock" },
             { "clock_04", "4 o'clock" }, { "clock_05", "5 o'clock" }, { "clock_06", "6 o'clock" },
             { "clock_07", "7 o'clock" }, { "clock_08", "8 o'clock" }, { "clock_09", "9 o'clock" },
@@ -976,15 +1039,26 @@ namespace F4PhantomMod
         private static readonly TestCalloutSpec[] WsoTestCycle =
         {
             new TestCalloutSpec(WsoMood.Calm, "flow_startup"),
+            new TestCalloutSpec(WsoMood.Calm, "flow_wing_unfold"),
+            new TestCalloutSpec(WsoMood.Calm, "carrier_cat_shot"),
             new TestCalloutSpec(WsoMood.Calm, "flow_mach1"),
+            new TestCalloutSpec(WsoMood.Calm, "flow_mach2"),
+            new TestCalloutSpec(WsoMood.Calm, "flow_music_on"),
             new TestCalloutSpec(WsoMood.Calm, "contact_bandit", "clock_02", "alt_high"),
             new TestCalloutSpec(WsoMood.Calm, "wpn_pickle"),
             new TestCalloutSpec(WsoMood.Calm, "wpn_nuke"),
             new TestCalloutSpec(WsoMood.Calm, "mood_recover"),
+            new TestCalloutSpec(WsoMood.Calm, "carrier_hook_down"),
+            new TestCalloutSpec(WsoMood.Calm, "carrier_trap"),
+            new TestCalloutSpec(WsoMood.Calm, "flow_hard_landing"),
             new TestCalloutSpec(WsoMood.Calm, "flow_chute"),
             new TestCalloutSpec(WsoMood.Tense, "contact_bandit_multi"),
             new TestCalloutSpec(WsoMood.Tense, "contact_sam", "clock_11"),
             new TestCalloutSpec(WsoMood.Tense, "flow_low_level"),
+            new TestCalloutSpec(WsoMood.Tense, "wpn_rockets"),
+            new TestCalloutSpec(WsoMood.Tense, "bda_sam_killed"),
+            new TestCalloutSpec(WsoMood.Tense, "warn_fuel_starved"),
+            new TestCalloutSpec(WsoMood.Tense, "warn_friendly_fire"),
             new TestCalloutSpec(WsoMood.Tense, "spike", "clock_06"),
             new TestCalloutSpec(WsoMood.Tense, "sam_launch", "clock_04", "alt_low"),
             new TestCalloutSpec(WsoMood.Tense, "warn_pull_up"),
@@ -995,7 +1069,9 @@ namespace F4PhantomMod
             new TestCalloutSpec(WsoMood.Panicked, "evade_defend"),
             new TestCalloutSpec(WsoMood.Panicked, "evade_break_left"),
             new TestCalloutSpec(WsoMood.Panicked, "evade_flare"),
+            new TestCalloutSpec(WsoMood.Panicked, "warn_cm_empty"),
             new TestCalloutSpec(WsoMood.Panicked, "wpn_nuke"),
+            new TestCalloutSpec(WsoMood.Panicked, "bda_nuke_detonate"),
             new TestCalloutSpec(WsoMood.Panicked, "sys_engine_fire"),
             new TestCalloutSpec(WsoMood.Panicked, "sys_canopy_gone"),
             new TestCalloutSpec(WsoMood.Panicked, "warn_pull_up"),
@@ -1003,8 +1079,12 @@ namespace F4PhantomMod
             new TestCalloutSpec(WsoMood.Panicked, "hit_react"),
             new TestCalloutSpec(WsoMood.Wounded, "hit_react"),
             new TestCalloutSpec(WsoMood.Wounded, "wounded_pain"),
+            new TestCalloutSpec(WsoMood.Wounded, "wso_check_pilot"),
+            new TestCalloutSpec(WsoMood.Wounded, "sys_engine_out"),
+            new TestCalloutSpec(WsoMood.Wounded, "sys_both_engines_out"),
             new TestCalloutSpec(WsoMood.Wounded, "sam_launch", "clock_04", "alt_low"),
             new TestCalloutSpec(WsoMood.Wounded, "evade_defend"),
+            new TestCalloutSpec(WsoMood.Wounded, "wso_bailout_wounded"),
             new TestCalloutSpec(WsoMood.Wounded, "warn_eject"),
             new TestCalloutSpec(WsoMood.Wounded, "flow_rtb"),
             new TestCalloutSpec(WsoMood.Wounded, "flow_touchdown"),
@@ -1024,11 +1104,44 @@ namespace F4PhantomMod
         private AudioDistortionFilter distFilter;
         private AudioClip currentTxClip;
 
+        private sealed class TrackedPlayerMissile
+        {
+            public float FiredAt;
+            public Unit LastKnownTarget;
+            public Vector3 LastKnownWorldPos;
+            public float BlastYield;
+        }
+
+        private sealed class RecentMissileDetonation
+        {
+            public float DetonatedAt;
+            public Vector3 WorldPos;
+            public Unit RelativeUnit;
+            public Unit TargetUnit;
+            public float BlastRadius;
+            public bool Armed;
+            public bool HitArmor;
+            public bool HitTerrain;
+        }
+
+        private static readonly FieldInfo MissileTargetField = AccessTools.Field(typeof(Missile), "target");
+        private static readonly FieldInfo TurbojetOperableField = AccessTools.Field(typeof(Turbojet), "operable");
+        private static readonly FieldInfo TurbojetConditionField = AccessTools.Field(typeof(Turbojet), "condition");
+        private static readonly FieldInfo CmStationsField = AccessTools.Field(typeof(CountermeasureManager), "countermeasureStations");
+        private static readonly Type CmStationType = AccessTools.Inner(typeof(CountermeasureManager), "CountermeasureStation");
+        private static readonly FieldInfo CmStationAmmoField = CmStationType != null ? AccessTools.Field(CmStationType, "ammo") : null;
+        private static readonly FieldInfo CmStationMaxAmmoField = CmStationType != null ? AccessTools.Field(CmStationType, "maxAmmo") : null;
+        private static readonly FieldInfo LandingGearCompressionField = AccessTools.Field(typeof(LandingGear), "compressionDistance");
+        private Turbojet[] cachedTurbojets;
+        private LandingGear[] cachedLandingGears;
+
         private readonly List<QueuedCallout> pendingQueue = new List<QueuedCallout>(4);
         private readonly List<Unit> scratchNewBandits = new List<Unit>(8);
+        private readonly List<Missile> scratchExpiredMissiles = new List<Missile>(4);
         private readonly Dictionary<string, float> eventCooldowns = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<Missile, float> trackedMissiles = new Dictionary<Missile, float>();
-        private readonly Dictionary<Missile, float> activePlayerMissiles = new Dictionary<Missile, float>();
+        private readonly Dictionary<Missile, TrackedPlayerMissile> activePlayerMissiles = new Dictionary<Missile, TrackedPlayerMissile>();
+        private readonly List<RecentMissileDetonation> recentDetonations = new List<RecentMissileDetonation>(8);
         private readonly HashSet<PersistentID> announcedTargets = new HashSet<PersistentID>();
         private readonly HashSet<PersistentID> alertedMidDefendMissiles = new HashSet<PersistentID>();
         private readonly HashSet<PersistentID> alertedCountermeasureMissiles = new HashSet<PersistentID>();
@@ -1047,15 +1160,41 @@ namespace F4PhantomMod
         private bool playedGunsDry;
         private bool playedRtb;
         private bool wasSupersonic;
+        private bool wasMach2;
         private bool prevChuteDeployed;
         private bool prevWasStalled;
+        private bool prevFuelStarved;
+        private int prevDeadEngineCount;
+        private bool hadExpendableCm;
+        private int prevExpendableCmAmmo = -1;
+        private int lastExpendableCmAmmo = -1;
+        private bool playedCmEmpty;
+        private float lastCarrierTrapTime = -100f;
+        private float sinkBucketCurr;
+        private float sinkBucketPrev;
+        private float sinkBucketRotateTime = -100f;
+        private bool prevWheelsOnGround = true;
+        private float groundedLowSpeedTimer;
+        private float lastTouchdownHandledTime = -100f;
+        private float lastHardLandingImpactTime = -100f;
+        private bool pendingTouchdownCheck;
+        private float pendingTouchdownAt;
+        private float pendingTouchdownSinkRate;
+        private bool pendingTouchdownForcedHard;
         private bool prevRadarOffline;
         private bool prevCanopyLost;
         private bool prevWounded;
         private bool hitPeakPanicked;
         private bool hadOffensiveOrdnance;
         private bool awaitingMissCheck;
+        private bool salvoHadHit;
         private float lastMissTriggerEligibleAt;
+        private float lastPlayerHitTime = -100f;
+        private float lastBdaHitSpokenTime = -100f;
+        private bool pendingHitCallout;
+        private float pendingHitCalloutAt;
+        private bool pendingHitDisabledGraceUsed;
+        private Unit pendingHitUnit;
         private bool wasAirborne;
         private float airborneTime;
         private float spawnTime;
@@ -1074,6 +1213,7 @@ namespace F4PhantomMod
         private bool pendingHitBecameWounded;
         private bool pendingHitWoundedNow;
         private bool pendingHitPilot;
+        private bool pendingHitFrontPilot;
         private float lastWeaponFiredTime = -100f;
         private float lastPlayerKillTime = -100f;
         private float lastThreatClearedTime = -100f;
@@ -1106,17 +1246,80 @@ namespace F4PhantomMod
             activeLocalController.radioSource.isPlaying &&
             Time.time < activeLocalController.currentPlayingEndTime;
 
+        public static bool HasRecentLocalMissileActivity =>
+            activeLocalController != null &&
+            (activeLocalController.activePlayerMissiles.Count > 0 ||
+             activeLocalController.recentDetonations.Count > 0 ||
+             activeLocalController.awaitingMissCheck);
+
         public static void NotifyLocalPlayerKill(PersistentUnit killedUnit)
         {
             if (activeLocalController == null) return;
             activeLocalController.HandlePlayerKill(killedUnit);
         }
 
+        public static void NotifyMissileDetonated(Missile missile, Unit relativeUnit, bool useUnit, Vector3 pos, bool armed, bool hitArmor, bool hitTerrain)
+        {
+            if (activeLocalController == null || missile == null) return;
+            activeLocalController.HandleMissileDetonated(missile, relativeUnit, useUnit, pos, armed, hitArmor, hitTerrain);
+        }
+
+        public static void NotifyUnitRecordDamage(Unit damagedUnit, PersistentID dealerID, float damageAmount)
+        {
+            if (activeLocalController == null || damagedUnit == null || damageAmount <= 0.05f) return;
+            activeLocalController.HandleUnitRecordDamage(damagedUnit, dealerID, damageAmount);
+        }
+
+        public static void NotifyClientUnitDamaged(Unit damagedUnit, float totalDamage)
+        {
+            if (activeLocalController == null || damagedUnit == null || totalDamage <= 0.05f) return;
+            activeLocalController.HandleClientUnitDamaged(damagedUnit, totalDamage);
+        }
+
+        public static void NotifyCarrierCatShot()
+        {
+            if (activeLocalController == null) return;
+            activeLocalController.HandleCarrierCatShot();
+        }
+
+        public static void NotifyTailhookDeployed()
+        {
+            if (activeLocalController == null) return;
+            activeLocalController.HandleTailhookDeployed();
+        }
+
+        public static void NotifyCarrierTrap()
+        {
+            if (activeLocalController == null) return;
+            activeLocalController.HandleCarrierTrap();
+        }
+
+        public static void NotifyWingUnfold()
+        {
+            if (activeLocalController == null) return;
+            activeLocalController.HandleWingUnfold();
+        }
+
+        public static void NotifyCassetteMusicStarted()
+        {
+            if (activeLocalController == null) return;
+            activeLocalController.HandleCassetteMusicStarted();
+        }
+
+        public static void NotifyNuclearDetonation(Vector3 worldPos)
+        {
+            if (activeLocalController == null) return;
+            activeLocalController.HandleNuclearDetonation(worldPos);
+        }
+
         private static bool IsDamageReactionEvent(string eventKey)
         {
             return string.Equals(eventKey, "wounded_pain", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(eventKey, "hit_react", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(eventKey, "sys_engine_fire", StringComparison.OrdinalIgnoreCase);
+                   string.Equals(eventKey, "sys_engine_fire", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(eventKey, "sys_engine_out", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(eventKey, "sys_both_engines_out", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(eventKey, "wso_check_pilot", StringComparison.OrdinalIgnoreCase);
         }
 
         private bool IsDamageVoiceProtected()
@@ -1137,33 +1340,48 @@ namespace F4PhantomMod
         public bool IsStressMeterVisible => IsLocalPlayerActive() && !GameplayUI.GameIsPaused &&
                                             (Plugin.EnableWsoStressMeter == null || Plugin.EnableWsoStressMeter.Value);
 
-        public void TriggerTacticalCallout(string voiceTag, string customCaption, float cooldown, string eventKey, bool interrupt = false, bool isSystemNotice = false)
+        public void TriggerTacticalCallout(string voiceTag, string customCaption, float cooldown, string eventKey, bool interrupt = false, bool isSystemNotice = false, bool forceCaption = false)
         {
             if (aircraft == null || aircraft.disabled) return;
             if (!isSystemNotice && (!IsWsoOnboard() || wsoBailoutPending)) return;
 
             WsoMood mood = CurrentMoodPublic;
-            bool voiceEnabled = Plugin.EnableWsoVoice == null || Plugin.EnableWsoVoice.Value;
+            string effectiveKey = !string.IsNullOrEmpty(eventKey) ? eventKey : voiceTag;
+            bool onCooldown = !isSystemNotice && !string.IsNullOrEmpty(effectiveKey) &&
+                              eventCooldowns.TryGetValue(effectiveKey, out float nextAllowed) &&
+                              Time.time < nextAllowed;
 
-            if (!isSystemNotice && voiceEnabled && !string.IsNullOrEmpty(voiceTag) && WsoVoiceLibrary.HasAnyClips && radioSource != null)
+            if (onCooldown && !forceCaption)
+                return;
+
+            bool voiceEnabled = Plugin.EnableWsoVoice == null || Plugin.EnableWsoVoice.Value;
+            bool voiceDispatched = false;
+
+            if (!onCooldown && !isSystemNotice && voiceEnabled && !string.IsNullOrEmpty(voiceTag) && WsoVoiceLibrary.HasAnyClips && radioSource != null)
             {
-                bool onCooldown = !string.IsNullOrEmpty(eventKey) &&
-                                  eventCooldowns.TryGetValue(eventKey, out float nextAllowed) &&
-                                  Time.time < nextAllowed;
-                if (!onCooldown && !IsDamageVoiceProtected())
+                if (!IsDamageVoiceProtected())
                 {
                     if (interrupt)
                     {
-                        PlayNow(new[] { voiceTag }, mood, WsoPriority.Critical, eventKey ?? voiceTag, cooldown);
+                        PlayNow(new[] { voiceTag }, mood, WsoPriority.Critical, effectiveKey, cooldown);
                     }
                     else
                     {
-                        EnqueueCallout(new[] { voiceTag }, mood, WsoPriority.High, eventKey ?? voiceTag, cooldown, 2.2f);
+                        EnqueueCallout(new[] { voiceTag }, mood, WsoPriority.High, effectiveKey, cooldown, 2.2f);
                     }
+                    voiceDispatched = true;
                 }
             }
 
-            if (!string.IsNullOrEmpty(customCaption))
+            if (!onCooldown && !isSystemNotice && cooldown > 0f && !string.IsNullOrEmpty(effectiveKey))
+            {
+                if (!eventCooldowns.TryGetValue(effectiveKey, out float existingNext) || existingNext < Time.time + cooldown)
+                    eventCooldowns[effectiveKey] = Time.time + cooldown;
+            }
+
+            // Show customCaption for system notices, explicit hotkey feedback, or when voice audio is off/unavailable.
+            // When voice audio was dispatched without forceCaption, PlayNow() already displays the synced voice subtitle.
+            if (!string.IsNullOrEmpty(customCaption) && (isSystemNotice || forceCaption || !voiceDispatched))
             {
                 ShowTransientCaption(customCaption, mood, 3.2f, isSystemNotice: isSystemNotice);
             }
@@ -1233,7 +1451,11 @@ namespace F4PhantomMod
                         ? "I'm hit too bad — I'm bailing out! Good luck!"
                         : "She's going down — I'm punching out! Good luck!"));
 
-            string tag = isGroundExit ? "ack" : "warn_eject";
+            string tag = isGroundExit
+                ? "ack"
+                : ((currentWounded && WsoVoiceLibrary.HasTagInAnyMood("wso_bailout_wounded"))
+                    ? "wso_bailout_wounded"
+                    : "warn_eject");
             if (WsoVoiceLibrary.HasAnyClips && radioSource != null)
             {
                 PlayNow(new[] { tag }, mood, WsoPriority.Critical, "wso_bailout", 0f);
@@ -1253,10 +1475,22 @@ namespace F4PhantomMod
             ShowTransientCaption("— WSO INTERCOM DISCONNECTED (FLYING SOLO) —", WsoMood.Calm, 4.2f, isSystemNotice: true);
         }
 
-        public void NotifyDamageHit(UnitPart hitPart, float totalDamage, float fireDamage, bool isPilotHit = false)
+        public void NotifyDamageHit(UnitPart hitPart, float totalDamage, float fireDamage, bool isPilotHit = false, bool isFrontPilotHit = false, float impactDamage = 0f)
         {
             if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending) return;
             if (Time.time - spawnTime < 2f || totalDamage <= 1.2f) return;
+
+            // Pure ground/runway wheel-slam impact while landing -> route to hard-landing callout instead of combat "We're hit!"
+            bool isPureImpact = impactDamage > 0.5f && (totalDamage - impactDamage) <= 0.5f && fireDamage <= 0.1f && !isPilotHit;
+            if (isPureImpact && wasAirborne && airborneTime >= 3.0f && aircraft != null && aircraft.gearDeployed && aircraft.radarAlt < 6.5f)
+            {
+                lastHardLandingImpactTime = Time.time;
+                if (Time.time - lastCarrierTrapTime >= 3.5f && !IsWsoWounded())
+                {
+                    TriggerTouchdownEvaluation(forceHard: true);
+                    return;
+                }
+            }
 
             lastHitTime = Time.time;
             bool woundedNow = IsWsoWounded();
@@ -1268,6 +1502,13 @@ namespace F4PhantomMod
                 currentStress01 = Mathf.Max(currentStress01, 0.86f);
             }
 
+            bool frontPilotAlive = aircraft != null &&
+                                   (aircraft.pilots == null || aircraft.pilots.Length == 0 ||
+                                    aircraft.pilots[0] == null || !aircraft.pilots[0].dead);
+            bool cockpitHeavyCheck = frontPilotAlive &&
+                                     (isFrontPilotHit ||
+                                      (hitPart != null && aircraft != null && hitPart == aircraft.cockpit && totalDamage >= 14f && woundedNow));
+
             bool isEngineFire = fireDamage >= 1.2f ||
                 (hitPart != null && hitPart.name != null &&
                  (hitPart.name.IndexOf("engine", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -1277,7 +1518,7 @@ namespace F4PhantomMod
             if (isEngineFire || totalDamage >= 18f)
                 lastHeavyHitTime = Time.time;
 
-            if (!becameWoundedNow && !isEngineFire && !isPilotHit && totalDamage < 4.5f)
+            if (!becameWoundedNow && !isEngineFire && !isPilotHit && !cockpitHeavyCheck && totalDamage < 4.5f)
                 return;
 
             // Never cut off an already-playing hit/wounded reaction mid-sentence.
@@ -1287,10 +1528,15 @@ namespace F4PhantomMod
                 {
                     EnqueueCallout(new[] { "wounded_pain" }, WsoMood.Wounded, WsoPriority.Critical, "wounded_pain", 10f, 4.5f);
                 }
+                else if (cockpitHeavyCheck && !IsEventOnCooldown("wso_check_pilot") &&
+                         !string.Equals(currentPlayingEventKey, "wso_check_pilot", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnqueueCallout(new[] { "wso_check_pilot" }, woundedNow ? WsoMood.Wounded : ComputeCurrentMood(), WsoPriority.Critical, "wso_check_pilot", 18f, 5.5f);
+                }
                 return;
             }
 
-            if (!pendingHitActive && !becameWoundedNow && (Time.time - lastDamageVoiceTime < 6.0f))
+            if (!pendingHitActive && !becameWoundedNow && !cockpitHeavyCheck && (Time.time - lastDamageVoiceTime < 6.0f))
                 return;
 
             if (!pendingHitActive)
@@ -1308,6 +1554,7 @@ namespace F4PhantomMod
                 pendingHitBecameWounded = false;
                 pendingHitWoundedNow = false;
                 pendingHitPilot = false;
+                pendingHitFrontPilot = false;
             }
 
             pendingHitMaxDamage = Mathf.Max(pendingHitMaxDamage, totalDamage);
@@ -1315,6 +1562,7 @@ namespace F4PhantomMod
             pendingHitBecameWounded |= becameWoundedNow;
             pendingHitWoundedNow |= woundedNow;
             pendingHitPilot |= isPilotHit;
+            pendingHitFrontPilot |= cockpitHeavyCheck;
         }
 
         private void FlushPendingHitReaction()
@@ -1329,9 +1577,25 @@ namespace F4PhantomMod
             WsoMood mood;
             string eventKey;
             float cooldown;
+            bool queuePilotCheckAfter = false;
 
-            // Priority on hit: 1) Wounded/Blood > 2) Engine Fire > 3) Hit Reaction
-            if (pendingHitBecameWounded || (pendingHitPilot && woundedNow))
+            // Priority on hit: 1) Newly Wounded > 2) Front Pilot Hit Check > 3) Wounded Pilot Hit > 4) Engine Fire > 5) Hit Reaction
+            if (pendingHitBecameWounded)
+            {
+                tag = "wounded_pain";
+                mood = WsoMood.Wounded;
+                eventKey = "wounded_pain";
+                cooldown = 10f;
+                queuePilotCheckAfter = pendingHitFrontPilot && !IsEventOnCooldown("wso_check_pilot");
+            }
+            else if (pendingHitFrontPilot && !IsEventOnCooldown("wso_check_pilot") && WsoVoiceLibrary.HasTagInAnyMood("wso_check_pilot"))
+            {
+                tag = "wso_check_pilot";
+                mood = woundedNow ? WsoMood.Wounded : ComputeCurrentMood();
+                eventKey = "wso_check_pilot";
+                cooldown = 18f;
+            }
+            else if (pendingHitPilot && woundedNow)
             {
                 tag = "wounded_pain";
                 mood = WsoMood.Wounded;
@@ -1355,6 +1619,11 @@ namespace F4PhantomMod
 
             pendingQueue.Clear();
             PlayNow(new[] { tag }, mood, WsoPriority.Critical, eventKey, cooldown);
+
+            if (queuePilotCheckAfter && WsoVoiceLibrary.HasTagInAnyMood("wso_check_pilot"))
+            {
+                EnqueueCallout(new[] { "wso_check_pilot" }, WsoMood.Wounded, WsoPriority.Critical, "wso_check_pilot", 18f, 6.0f);
+            }
         }
 
         private void Awake()
@@ -1551,10 +1820,57 @@ namespace F4PhantomMod
 
             float dt = Time.deltaTime;
             float elapsed = Time.time - spawnTime;
-            if (aircraft.radarAlt > 8f && aircraft.speed > 45f)
+            bool wheelsOnGround = AreAnyWheelsCompressed();
+
+            if (!wheelsOnGround && aircraft.radarAlt > 3.5f && aircraft.speed > 28f)
             {
                 wasAirborne = true;
                 airborneTime += dt;
+                groundedLowSpeedTimer = 0f;
+            }
+            else if (wheelsOnGround && aircraft.speed < 15f)
+            {
+                // Allow subsequent takeoffs & touch-and-go circuits to cleanly re-arm touchdown detection
+                groundedLowSpeedTimer += dt;
+                if (groundedLowSpeedTimer > 3.5f)
+                {
+                    wasAirborne = false;
+                    airborneTime = 0f;
+                }
+            }
+            else
+            {
+                groundedLowSpeedTimer = 0f;
+            }
+
+            // Rolling 2-bucket peak pre-touchdown sink rate (0.50-1.00s memory) so flaring / oleo compression never wipes peak descent speed
+            if (wasAirborne && !wheelsOnGround && aircraft.rb != null && aircraft.radarAlt > 0.1f && aircraft.radarAlt < 35f)
+            {
+                if (Time.time - sinkBucketRotateTime >= 0.50f)
+                {
+                    sinkBucketPrev = sinkBucketCurr;
+                    sinkBucketCurr = 0f;
+                    sinkBucketRotateTime = Time.time;
+                }
+                float curSink = Mathf.Max(0f, -aircraft.rb.velocity.y);
+                if (curSink > sinkBucketCurr) sinkBucketCurr = curSink;
+            }
+
+            // Direct wheel-contact rising edge catches hard landings & bounces immediately before oleos bleed off sink rate
+            if (!prevWheelsOnGround && wheelsOnGround && wasAirborne && airborneTime >= 3.0f && aircraft.gearDeployed)
+            {
+                TriggerTouchdownEvaluation(forceHard: false);
+            }
+            prevWheelsOnGround = wheelsOnGround;
+
+            // Resolve deferred touchdown callout (deferred briefly when tailhook is deployed so carrier_trap wins cleanly)
+            if (pendingTouchdownCheck && Time.time >= pendingTouchdownAt)
+            {
+                pendingTouchdownCheck = false;
+                if (Time.time - lastCarrierTrapTime >= 3.5f && (aircraft.radarAlt < 6.5f || pendingTouchdownForcedHard))
+                {
+                    EmitTouchdownCallout(pendingTouchdownSinkRate, pendingTouchdownForcedHard);
+                }
             }
 
             if (elapsed > 2.2f)
@@ -1656,6 +1972,16 @@ namespace F4PhantomMod
                     wasSupersonic = false;
                 }
 
+                if (!wasMach2 && mach >= 2.00f)
+                {
+                    wasMach2 = true;
+                    Enqueue("flow_mach2", WsoPriority.Ambient, 60f, "flow_mach2", 5f);
+                }
+                else if (wasMach2 && mach < 1.82f)
+                {
+                    wasMach2 = false;
+                }
+
                 if (dragChuteCtrl == null) dragChuteCtrl = GetComponent<F4DragChuteController>();
                 bool chuteNow = dragChuteCtrl != null && dragChuteCtrl.IsDeployed;
                 if (chuteNow && !prevChuteDeployed)
@@ -1733,7 +2059,7 @@ namespace F4PhantomMod
                         if (!string.IsNullOrEmpty(tag))
                         {
                             WsoPriority prio = tag == "wpn_nuke" ? WsoPriority.High : WsoPriority.Normal;
-                            float cd = tag == "wpn_guns" ? 8f : (tag == "wpn_nuke" ? 6f : 3.0f);
+                            float cd = (tag == "wpn_guns" || tag == "wpn_rockets") ? 8f : (tag == "wpn_nuke" ? 6f : 3.0f);
                             float ttl = tag == "wpn_nuke" ? 4.0f : 3.0f;
                             Enqueue(tag, prio, cd, tag, ttl);
                         }
@@ -1786,12 +2112,24 @@ namespace F4PhantomMod
         private string ClassifyWeaponTag(WeaponInfo info)
         {
             if (info == null) return null;
-            if (info.gun) return "wpn_guns";
             if (info.nuclear) return "wpn_nuke";
+
+            string label = ((info.weaponName ?? "") + " " + (info.shortName ?? "") + " " + info.name).ToLowerInvariant();
+            if (label.Contains("lynchpin") || label.Contains("agr-18") ||
+                label.Contains("kingpin") || label.Contains("agr-24") ||
+                label.Contains("rocket") || label.Contains("ffar") ||
+                label.Contains("mighty mouse") || label.Contains("hydra") ||
+                label.Contains("zuni") || label.Contains("crv7") ||
+                label.Contains("s-5") || label.Contains("s-8") ||
+                label.Contains("s-13") || label.Contains("s-24"))
+            {
+                return "wpn_rockets";
+            }
+
+            if (info.gun) return "wpn_guns";
             if (info.bomb || info.glideBomb) return "wpn_pickle";
             if (!info.missile) return null;
 
-            string label = ((info.weaponName ?? "") + " " + (info.shortName ?? "") + " " + info.name).ToLowerInvariant();
             if (label.Contains("arad") || label.Contains("shrike") || label.Contains("anti-rad") || label.Contains("arm"))
                 return "wpn_magnum";
             if (label.Contains("mmr") || label.Contains("irm") || label.Contains("sidewinder") || label.Contains("aim-9") || label.Contains("aam-1"))
@@ -1803,13 +2141,302 @@ namespace F4PhantomMod
             return null;
         }
 
+        private static Unit ReadMissileTarget(Missile m)
+        {
+            if (m == null) return null;
+            try
+            {
+                if (MissileTargetField != null)
+                {
+                    Unit u = MissileTargetField.GetValue(m) as Unit;
+                    if (u != null) return u;
+                }
+            }
+            catch { }
+            try
+            {
+                if (m.targetID.IsValid && UnitRegistry.TryGetUnit(m.targetID, out Unit regUnit) && regUnit != null)
+                    return regUnit;
+            }
+            catch { }
+            return null;
+        }
+
+        private bool IsHostileTargetUnit(Unit unit)
+        {
+            if (unit == null || aircraft == null || unit == aircraft) return false;
+            if (unit is Missile) return false;
+            if (aircraft.NetworkHQ != null && unit.NetworkHQ != null && unit.NetworkHQ == aircraft.NetworkHQ)
+                return false;
+            return true;
+        }
+
+        private bool IsOwnedByLocalPlayer(Missile m)
+        {
+            if (m == null || aircraft == null) return false;
+            if (activePlayerMissiles.ContainsKey(m)) return true;
+            if (m.owner == aircraft) return true;
+            if (m.ownerID.IsValid && aircraft.persistentID.IsValid && m.ownerID == aircraft.persistentID) return true;
+            return false;
+        }
+
+        private bool IsUnitMatchedByRecentDetonation(Unit unit, float maxAgeSec, float extraMargin)
+        {
+            if (unit == null || recentDetonations.Count == 0) return false;
+            Vector3 uPos = unit.transform.position;
+            float uRad = Mathf.Max(0f, unit.maxRadius);
+            for (int i = recentDetonations.Count - 1; i >= 0; i--)
+            {
+                var det = recentDetonations[i];
+                if (Time.time - det.DetonatedAt > maxAgeSec) continue;
+                if (det.RelativeUnit == unit || det.TargetUnit == unit) return true;
+                float reach = Mathf.Max(22f, det.BlastRadius) + uRad + extraMargin;
+                if ((uPos - det.WorldPos).sqrMagnitude <= reach * reach)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool IsUnitMatchedByPlayerMissile(Unit unit)
+        {
+            if (unit == null) return false;
+            if (IsUnitMatchedByRecentDetonation(unit, 1.8f, 35f)) return true;
+
+            Vector3 uPos = unit.transform.position;
+            foreach (var kv in activePlayerMissiles)
+            {
+                Missile ms = kv.Key;
+                TrackedPlayerMissile info = kv.Value;
+                if (info != null && info.LastKnownTarget == unit) return true;
+                if (ms != null)
+                {
+                    if (ReadMissileTarget(ms) == unit) return true;
+                    float nearRange = Mathf.Max(160f, unit.maxRadius + 90f);
+                    if ((ms.transform.position - uPos).sqrMagnitude <= nearRange * nearRange)
+                        return true;
+                }
+                else if (info != null)
+                {
+                    float nearRange = Mathf.Max(120f, unit.maxRadius + 60f);
+                    if ((info.LastKnownWorldPos - uPos).sqrMagnitude <= nearRange * nearRange)
+                        return true;
+                }
+            }
+
+            // Fallback when a missile deregistered right before delayed/splash damage was credited
+            if (awaitingMissCheck && Time.time <= lastMissTriggerEligibleAt + 0.5f)
+                return true;
+
+            return false;
+        }
+
+        private void RecordMissileHit(Unit hitUnit)
+        {
+            if (!IsLocalPlayerActive()) return;
+            lastPlayerHitTime = Time.time;
+            salvoHadHit = true;
+            awaitingMissCheck = false;
+
+            // Don't queue "Direct hit" if the kill banner already fired for this impact
+            if (Time.time - lastPlayerKillTime <= 1.2f) return;
+
+            if (!pendingHitCallout)
+            {
+                pendingHitCallout = true;
+                pendingHitCalloutAt = Time.time + 0.55f;
+                pendingHitDisabledGraceUsed = false;
+                pendingHitUnit = hitUnit;
+            }
+            else if (pendingHitUnit == null && hitUnit != null)
+            {
+                pendingHitUnit = hitUnit;
+            }
+        }
+
+        private void HandleMissileDetonated(Missile missile, Unit relativeUnit, bool useUnit, Vector3 pos, bool armed, bool hitArmor, bool hitTerrain)
+        {
+            if (!IsLocalPlayerActive()) return;
+
+            Vector3 worldPos;
+            if (useUnit && relativeUnit != null)
+            {
+                worldPos = relativeUnit.transform.TransformPoint(pos);
+            }
+            else
+            {
+                worldPos = (Datum.origin != null ? Datum.origin.position : Vector3.zero) + pos;
+            }
+
+            // Detect ANY armed nuclear weapon detonation within visual range (ours, allied, or enemy)
+            if (armed)
+            {
+                bool isNuclearDetonation = false;
+                try
+                {
+                    WeaponInfo wi = missile.GetWeaponInfo();
+                    if (wi != null && wi.nuclear) isNuclearDetonation = true;
+                }
+                catch { }
+                if (isNuclearDetonation)
+                {
+                    HandleNuclearDetonation(worldPos);
+                }
+            }
+
+            if (!IsOwnedByLocalPlayer(missile)) return;
+
+            Unit targetUnit = ReadMissileTarget(missile);
+            if (activePlayerMissiles.TryGetValue(missile, out TrackedPlayerMissile tracked) && tracked != null)
+            {
+                if (targetUnit == null) targetUnit = tracked.LastKnownTarget;
+            }
+
+            float yield = 0f;
+            try { yield = missile.GetYield(); } catch { }
+            if (yield <= 0f && tracked != null) yield = tracked.BlastYield;
+            float blastRadius = Mathf.Pow(Mathf.Max(1f, yield), 0.3333f) * 20f;
+
+            recentDetonations.Add(new RecentMissileDetonation
+            {
+                DetonatedAt = Time.time,
+                WorldPos = worldPos,
+                RelativeUnit = relativeUnit,
+                TargetUnit = targetUnit,
+                BlastRadius = blastRadius,
+                Armed = armed,
+                HitArmor = hitArmor,
+                HitTerrain = hitTerrain
+            });
+
+            if (!armed) return;
+
+            // Friendly-fire direct impact detection (works on MP clients as well as SP/Host)
+            if (hitArmor && !hitTerrain && relativeUnit != null && relativeUnit != aircraft &&
+                !(relativeUnit is Missile) && aircraft.NetworkHQ != null && relativeUnit.NetworkHQ == aircraft.NetworkHQ)
+            {
+                Enqueue("warn_friendly_fire", WsoPriority.Critical, 10f, "warn_friendly_fire", 3.5f);
+                return;
+            }
+
+            // 1. Direct armor/airframe impact on a unit (guaranteed hit on both SP and MP clients)
+            if (hitArmor && !hitTerrain)
+            {
+                Unit hitCandidate = relativeUnit ?? targetUnit;
+                if (hitCandidate == null || IsHostileTargetUnit(hitCandidate))
+                {
+                    RecordMissileHit(hitCandidate);
+                    return;
+                }
+            }
+
+            // 2. Airburst proximity-fuse detonation right on a hostile unit
+            if (!hitTerrain && useUnit && relativeUnit != null && IsHostileTargetUnit(relativeUnit))
+            {
+                float closeProxRadius = relativeUnit.maxRadius + Mathf.Clamp(blastRadius * 0.35f, 6f, 18f);
+                if (pos.magnitude <= closeProxRadius)
+                {
+                    RecordMissileHit(relativeUnit);
+                }
+            }
+        }
+
+        private void HandleUnitRecordDamage(Unit damagedUnit, PersistentID dealerID, float damageAmount)
+        {
+            if (!IsLocalPlayerActive() || aircraft == null || damagedUnit == null) return;
+            if (!dealerID.IsValid || !aircraft.persistentID.IsValid || dealerID != aircraft.persistentID) return;
+
+            if (damagedUnit != aircraft && !(damagedUnit is Missile) &&
+                aircraft.NetworkHQ != null && damagedUnit.NetworkHQ == aircraft.NetworkHQ &&
+                damageAmount >= 1.5f)
+            {
+                Enqueue("warn_friendly_fire", WsoPriority.Critical, 10f, "warn_friendly_fire", 3.5f);
+                return;
+            }
+
+            if (!IsHostileTargetUnit(damagedUnit)) return;
+            if (!IsUnitMatchedByPlayerMissile(damagedUnit)) return;
+
+            RecordMissileHit(damagedUnit);
+        }
+
+        private void HandleClientUnitDamaged(Unit damagedUnit, float totalDamage)
+        {
+            if (!IsLocalPlayerActive() || aircraft == null || damagedUnit == null) return;
+            if (!IsHostileTargetUnit(damagedUnit)) return;
+            if (!IsUnitMatchedByRecentDetonation(damagedUnit, 1.25f, 25f)) return;
+
+            RecordMissileHit(damagedUnit);
+        }
+
         private void UpdateMissTracking()
         {
+            // 1. Prune expired recent detonations
+            for (int i = recentDetonations.Count - 1; i >= 0; i--)
+            {
+                if (Time.time - recentDetonations[i].DetonatedAt > 2.5f)
+                    recentDetonations.RemoveAt(i);
+            }
+
+            // 2. Refresh live target & world position of in-flight player missiles and clean up destroyed entries
+            if (activePlayerMissiles.Count > 0)
+            {
+                scratchExpiredMissiles.Clear();
+                foreach (var kv in activePlayerMissiles)
+                {
+                    Missile ms = kv.Key;
+                    TrackedPlayerMissile info = kv.Value;
+                    if (ms == null || ms.disabled)
+                    {
+                        scratchExpiredMissiles.Add(ms);
+                        continue;
+                    }
+                    if (info != null)
+                    {
+                        Unit liveTarget = ReadMissileTarget(ms);
+                        if (liveTarget != null) info.LastKnownTarget = liveTarget;
+                        info.LastKnownWorldPos = ms.transform.position;
+                    }
+                }
+                for (int i = 0; i < scratchExpiredMissiles.Count; i++)
+                {
+                    if (activePlayerMissiles.Remove(scratchExpiredMissiles[i]) && activePlayerMissiles.Count == 0)
+                        lastMissTriggerEligibleAt = Mathf.Max(lastMissTriggerEligibleAt, Time.time + 0.95f);
+                }
+                scratchExpiredMissiles.Clear();
+            }
+
+            // 3. Emit non-lethal "Direct hit" BDA if a missile hit a target and it survived past the kill-check window
+            if (pendingHitCallout && Time.time >= pendingHitCalloutAt)
+            {
+                if (pendingHitUnit != null && pendingHitUnit.disabled && !pendingHitDisabledGraceUsed)
+                {
+                    pendingHitDisabledGraceUsed = true;
+                    pendingHitCalloutAt = Time.time + 0.35f;
+                }
+                else
+                {
+                    pendingHitCallout = false;
+                    pendingHitUnit = null;
+                    pendingHitDisabledGraceUsed = false;
+
+                    if (Time.time - lastPlayerKillTime > 1.5f)
+                    {
+                        lastBdaHitSpokenTime = Time.time;
+                        currentStress01 = Mathf.Max(0f, currentStress01 - 0.06f);
+                        Enqueue("bda_hit", WsoPriority.Normal, 5.5f, "bda_hit", 4.5f);
+                    }
+                }
+            }
+
+            // 4. Only call "No joy, missed" if the entire salvo finished with ZERO hits and ZERO kills
             if (!awaitingMissCheck || activePlayerMissiles.Count > 0) return;
             if (Time.time < lastMissTriggerEligibleAt) return;
 
             awaitingMissCheck = false;
-            if (Time.time - lastPlayerKillTime > 2.5f &&
+            if (!salvoHadHit &&
+                !pendingHitCallout &&
+                Time.time - lastPlayerKillTime > 3.0f &&
+                Time.time - lastPlayerHitTime > 3.0f &&
                 (missileWarning == null || missileWarning.knownMissiles.Count == 0))
             {
                 Enqueue("bda_miss", WsoPriority.Normal, 24f, "bda_miss", 4.5f);
@@ -1907,10 +2534,18 @@ namespace F4PhantomMod
         private bool TryEnqueueCountermeasure(Missile ms)
         {
             if (IsEventOnCooldown("evade_cm")) return false;
-            if (ms.seekerMode == Missile.SeekerMode.passive && WsoVoiceLibrary.HasTagInAnyMood("evade_flare"))
+            if (ms.seekerMode == Missile.SeekerMode.passive)
             {
-                Enqueue("evade_flare", WsoPriority.Critical, 8f, "evade_cm", 2.5f);
-                return true;
+                if (hadExpendableCm && lastExpendableCmAmmo == 0 && WsoVoiceLibrary.HasTagInAnyMood("warn_cm_empty"))
+                {
+                    Enqueue("warn_cm_empty", WsoPriority.Critical, 20f, "warn_cm_empty", 3.0f);
+                    return false;
+                }
+                if (WsoVoiceLibrary.HasTagInAnyMood("evade_flare"))
+                {
+                    Enqueue("evade_flare", WsoPriority.Critical, 8f, "evade_cm", 2.5f);
+                    return true;
+                }
             }
             if ((ms.seekerMode == Missile.SeekerMode.activeLock || ms.seekerMode == Missile.SeekerMode.activeSearch) &&
                 WsoVoiceLibrary.HasTagInAnyMood("evade_chaff"))
@@ -2035,7 +2670,138 @@ namespace F4PhantomMod
             if (u == null) return false;
             if (u.radar != null) return true;
             string name = (u.unitName ?? u.definition?.unitName ?? u.definition?.jsonKey ?? string.Empty).ToLowerInvariant();
-            return name.Contains("sam") || name.Contains("aaa") || name.Contains("spaa") || name.Contains("boltstrike") || name.Contains("stratolance") || name.Contains("anvil") || name.Contains("radar");
+            return IsAirDefenseName(name);
+        }
+
+        private static bool IsAirDefenseUnit(PersistentUnit pu)
+        {
+            if (pu == null) return false;
+            if (pu.unit != null && IsAirDefenseUnit(pu.unit)) return true;
+            string name = ((pu.definition?.unitName ?? "") + " " + (pu.definition?.jsonKey ?? "") + " " + (pu.definition?.code ?? "")).ToLowerInvariant();
+            return IsAirDefenseName(name);
+        }
+
+        private static bool IsAirDefenseName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            return name.Contains("sam") || name.Contains("aaa") || name.Contains("spaa") ||
+                   name.Contains("boltstrike") || name.Contains("stratolance") || name.Contains("anvil") ||
+                   name.Contains("linebreaker") || name.Contains("shorad") || name.Contains("radar") ||
+                   name.Contains("hlr");
+        }
+
+        private bool TryReadExpendableCountermeasureAmmo(out int curAmmo, out int maxAmmo)
+        {
+            curAmmo = 0;
+            maxAmmo = 0;
+            if (aircraft == null || aircraft.countermeasureManager == null) return false;
+
+            if (CmStationsField != null && CmStationAmmoField != null && CmStationMaxAmmoField != null)
+            {
+                try
+                {
+                    if (CmStationsField.GetValue(aircraft.countermeasureManager) is System.Collections.IList stations)
+                    {
+                        bool foundExpendable = false;
+                        for (int i = 0; i < stations.Count; i++)
+                        {
+                            object st = stations[i];
+                            if (st == null) continue;
+                            int stMax = (int)CmStationMaxAmmoField.GetValue(st);
+                            if (stMax <= 0) continue;
+                            int stAmmo = (int)CmStationAmmoField.GetValue(st);
+                            foundExpendable = true;
+                            maxAmmo += stMax;
+                            curAmmo += Mathf.Max(0, stAmmo);
+                        }
+                        if (foundExpendable) return true;
+                    }
+                }
+                catch { }
+            }
+
+            try
+            {
+                float prop = aircraft.countermeasureManager.GetFlareAmmoProportion();
+                if (!float.IsNaN(prop) && prop >= 0f)
+                {
+                    maxAmmo = 100;
+                    curAmmo = Mathf.RoundToInt(Mathf.Clamp01(prop) * 100f);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private void UpdateEngineOutAndCountermeasureStates()
+        {
+            // 1. Expendable countermeasure depletion (flares/chaff dry)
+            if (TryReadExpendableCountermeasureAmmo(out int cmCur, out int cmMax) && cmMax > 0)
+            {
+                if (cmCur > 0) hadExpendableCm = true;
+                if (hadExpendableCm && prevExpendableCmAmmo > 0 && cmCur == 0 && !playedCmEmpty && Time.time - spawnTime > 5f)
+                {
+                    playedCmEmpty = true;
+                    Enqueue("warn_cm_empty", WsoPriority.Critical, 25f, "warn_cm_empty", 3.5f);
+                }
+                prevExpendableCmAmmo = cmCur;
+                lastExpendableCmAmmo = cmCur;
+            }
+
+            // 2. Single / Dual J79 engine loss (strictly ignores negative-G starvation & recoverable compressor stalls)
+            if (Time.time - spawnTime <= 4.0f || !wasAirborne || aircraft.fuelLevel <= 0.02f)
+                return;
+            if (flightBehaviour != null && flightBehaviour.IsFuelStarved)
+                return;
+
+            if (cachedTurbojets == null || cachedTurbojets.Length == 0)
+            {
+                cachedTurbojets = aircraft.GetComponentsInChildren<Turbojet>(true);
+            }
+            if (cachedTurbojets == null || cachedTurbojets.Length == 0) return;
+
+            int totalEngines = 0;
+            int deadEngines = 0;
+            for (int i = 0; i < cachedTurbojets.Length; i++)
+            {
+                Turbojet tj = cachedTurbojets[i];
+                if (tj == null) continue;
+                totalEngines++;
+
+                bool operable = true;
+                float condition = 1f;
+                try
+                {
+                    if (TurbojetOperableField != null) operable = (bool)TurbojetOperableField.GetValue(tj);
+                    if (TurbojetConditionField != null) condition = (float)TurbojetConditionField.GetValue(tj);
+                }
+                catch { }
+
+                bool stallTemporary = false;
+                if (flightBehaviour != null && condition > 0.01f)
+                {
+                    if (i == 0 && (flightBehaviour.IsCompressorStalledL || flightBehaviour.IsCompressorFlamedOutL))
+                        stallTemporary = true;
+                    else if (i == 1 && (flightBehaviour.IsCompressorStalledR || flightBehaviour.IsCompressorFlamedOutR))
+                        stallTemporary = true;
+                }
+
+                if (!stallTemporary && (!operable || condition <= 0.01f))
+                {
+                    deadEngines++;
+                }
+            }
+
+            if (totalEngines >= 2 && deadEngines >= totalEngines && prevDeadEngineCount < totalEngines)
+            {
+                Enqueue("sys_both_engines_out", WsoPriority.Critical, 25f, "sys_both_engines_out", 5.5f);
+            }
+            else if (deadEngines > prevDeadEngineCount && deadEngines == 1)
+            {
+                Enqueue("sys_engine_out", WsoPriority.Critical, 22f, "sys_engine_out", 5.5f);
+            }
+            prevDeadEngineCount = deadEngines;
         }
 
         private void UpdateFlightAndDamageStates(float dt)
@@ -2064,6 +2830,13 @@ namespace F4PhantomMod
             if (stalledNow && !prevWasStalled && !suppressPostHitChatter)
                 Enqueue("sys_comp_stall", WsoPriority.High, 15f, "sys_comp_stall", 3.0f);
             prevWasStalled = stalledNow;
+
+            bool fuelStarvedNow = flightBehaviour != null && flightBehaviour.IsFuelStarved;
+            if (fuelStarvedNow && !prevFuelStarved && wasAirborne && aircraft.fuelLevel > 0.03f && !suppressPostHitChatter)
+                Enqueue("warn_fuel_starved", WsoPriority.High, 14f, "warn_fuel_starved", 3.0f);
+            prevFuelStarved = fuelStarvedNow;
+
+            UpdateEngineOutAndCountermeasureStates();
 
             bool woundedNow = IsWsoWounded();
             if (woundedNow && !prevWounded)
@@ -2204,10 +2977,140 @@ namespace F4PhantomMod
             }
         }
 
+        private bool AreAnyWheelsCompressed()
+        {
+            if (aircraft == null) return false;
+            if (cachedLandingGears == null || cachedLandingGears.Length == 0)
+            {
+                cachedLandingGears = aircraft.GetComponentsInChildren<LandingGear>(true);
+            }
+            if (cachedLandingGears == null || cachedLandingGears.Length == 0 || LandingGearCompressionField == null)
+                return false;
+
+            for (int i = 0; i < cachedLandingGears.Length; i++)
+            {
+                LandingGear lg = cachedLandingGears[i];
+                if (lg == null) continue;
+                try
+                {
+                    float comp = (float)LandingGearCompressionField.GetValue(lg);
+                    if (comp > 0.008f) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private float GetPeakPreTouchdownSinkRate()
+        {
+            float liveSink = (aircraft != null && aircraft.rb != null) ? Mathf.Max(0f, -aircraft.rb.velocity.y) : 0f;
+            float bucketMax = (Time.time - sinkBucketRotateTime <= 1.25f)
+                ? Mathf.Max(sinkBucketCurr, sinkBucketPrev)
+                : 0f;
+            return Mathf.Max(liveSink, bucketMax);
+        }
+
         private void HandleTouchdown()
         {
-            if (!IsLocalPlayerActive() || !wasAirborne || airborneTime < 15f) return;
-            Enqueue("flow_touchdown", WsoPriority.Normal, 30f, "flow_touchdown", 8.0f);
+            TriggerTouchdownEvaluation(forceHard: false);
+        }
+
+        private void TriggerTouchdownEvaluation(bool forceHard)
+        {
+            if (!IsLocalPlayerActive() || !wasAirborne || airborneTime < 3.0f) return;
+            if (Time.time - lastCarrierTrapTime < 3.5f) return;
+
+            float sink = GetPeakPreTouchdownSinkRate();
+            bool impactHard = forceHard ||
+                              (Time.time - lastHardLandingImpactTime < 0.75f) ||
+                              (aircraft != null && aircraft.gForce >= 2.15f);
+
+            // Allow a hard impact detected a fraction of a second after initial contact to upgrade a pending/deferred check
+            if (pendingTouchdownCheck)
+            {
+                pendingTouchdownSinkRate = Mathf.Max(pendingTouchdownSinkRate, sink);
+                pendingTouchdownForcedHard |= impactHard;
+                return;
+            }
+
+            if (Time.time - lastTouchdownHandledTime < 3.5f)
+            {
+                // If normal touchdown fired a split-second before hard-landing gear impact damage arrived, upgrade it cleanly
+                if (impactHard && !string.Equals(currentPlayingEventKey, "flow_hard_landing", StringComparison.OrdinalIgnoreCase) &&
+                    WsoVoiceLibrary.HasTagInAnyMood("flow_hard_landing"))
+                {
+                    EnqueueCallout(new[] { "flow_hard_landing" }, ComputeCurrentMood(), WsoPriority.High, "flow_hard_landing", 12f, 5.0f, forceInterrupt: true);
+                }
+                return;
+            }
+            lastTouchdownHandledTime = Time.time;
+
+            // If tailhook is down (carrier approach), wait 0.45s so wire arrestment plays carrier_trap instead of generic touchdown
+            if (flightBehaviour != null && flightBehaviour.IsTailhookDeployed)
+            {
+                pendingTouchdownCheck = true;
+                pendingTouchdownAt = Time.time + 0.45f;
+                pendingTouchdownSinkRate = sink;
+                pendingTouchdownForcedHard = impactHard;
+                return;
+            }
+
+            EmitTouchdownCallout(sink, impactHard);
+        }
+
+        private void EmitTouchdownCallout(float sinkRateMps, bool forcedHard)
+        {
+            if ((forcedHard || sinkRateMps >= 3.4f) && WsoVoiceLibrary.HasTagInAnyMood("flow_hard_landing"))
+            {
+                Enqueue("flow_hard_landing", WsoPriority.High, 12f, "flow_hard_landing", 6.0f);
+            }
+            else
+            {
+                Enqueue("flow_touchdown", WsoPriority.Normal, 14f, "flow_touchdown", 8.0f);
+            }
+        }
+
+        private void HandleCarrierCatShot()
+        {
+            if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending) return;
+            Enqueue("carrier_cat_shot", WsoPriority.High, 20f, "carrier_cat_shot", 3.5f);
+        }
+
+        private void HandleTailhookDeployed()
+        {
+            if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending) return;
+            if (Time.time - spawnTime < 2.5f) return;
+            Enqueue("carrier_hook_down", WsoPriority.Normal, 20f, "carrier_hook_down", 5.0f);
+        }
+
+        private void HandleCarrierTrap()
+        {
+            if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending) return;
+            lastCarrierTrapTime = Time.time;
+            pendingTouchdownCheck = false;
+            Enqueue("carrier_trap", WsoPriority.High, 20f, "carrier_trap", 5.0f);
+        }
+
+        private void HandleWingUnfold()
+        {
+            if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending) return;
+            Enqueue("flow_wing_unfold", WsoPriority.Ambient, 20f, "flow_wing_unfold", 5.0f);
+        }
+
+        private void HandleCassetteMusicStarted()
+        {
+            if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending) return;
+            if (currentWounded || currentStress01 >= 0.45f || trackedMissiles.Count > 0) return;
+            Enqueue("flow_music_on", WsoPriority.Ambient, 120f, "flow_music_on", 6.0f);
+        }
+
+        private void HandleNuclearDetonation(Vector3 worldPos)
+        {
+            if (!IsLocalPlayerActive() || !IsWsoOnboard() || wsoBailoutPending || aircraft == null) return;
+            if ((worldPos - aircraft.transform.position).sqrMagnitude > 45000f * 45000f) return;
+            currentStress01 = Mathf.Max(currentStress01, 0.80f);
+            WsoMood mood = currentWounded ? WsoMood.Wounded : WsoMood.Panicked;
+            EnqueueCallout(new[] { "bda_nuke_detonate" }, mood, WsoPriority.Critical, "bda_nuke_detonate", 18f, 4.5f);
         }
 
         private void HandleEjected()
@@ -2225,6 +3128,14 @@ namespace F4PhantomMod
             playedGunsDry = false;
             playedBingo = false;
             playedRtb = false;
+            wasMach2 = false;
+            prevFuelStarved = false;
+            prevDeadEngineCount = 0;
+            hadExpendableCm = false;
+            prevExpendableCmAmmo = -1;
+            lastExpendableCmAmmo = -1;
+            playedCmEmpty = false;
+            pendingTouchdownCheck = false;
             prevWounded = false;
             hitPeakPanicked = false;
             pendingHitActive = false;
@@ -2235,13 +3146,29 @@ namespace F4PhantomMod
             lastLockSpikeTime = -100f;
             eventCooldowns.Remove("wounded_pain");
             eventCooldowns.Remove("hit_react");
+            eventCooldowns.Remove("wso_check_pilot");
+            eventCooldowns.Remove("warn_cm_empty");
+            eventCooldowns.Remove("sys_engine_out");
+            eventCooldowns.Remove("sys_both_engines_out");
             Enqueue("ack", WsoPriority.Ambient, 8f, "rearm_ack", 4.0f);
         }
 
         private void HandlePlayerMissileRegistered(Missile m)
         {
             if (m == null) return;
-            activePlayerMissiles[m] = Time.time;
+            if (activePlayerMissiles.Count == 0 && !awaitingMissCheck)
+            {
+                salvoHadHit = false;
+            }
+            float yield = 0f;
+            try { yield = m.GetYield(); } catch { }
+            activePlayerMissiles[m] = new TrackedPlayerMissile
+            {
+                FiredAt = Time.time,
+                LastKnownTarget = ReadMissileTarget(m),
+                LastKnownWorldPos = m.transform.position,
+                BlastYield = yield
+            };
             awaitingMissCheck = true;
         }
 
@@ -2249,18 +3176,28 @@ namespace F4PhantomMod
         {
             if (m == null) return;
             if (activePlayerMissiles.Remove(m) && activePlayerMissiles.Count == 0)
-                lastMissTriggerEligibleAt = Time.time + 0.65f;
+                lastMissTriggerEligibleAt = Mathf.Max(lastMissTriggerEligibleAt, Time.time + 0.95f);
         }
 
         private void HandlePlayerKill(PersistentUnit killedUnit)
         {
             if (!IsLocalPlayerActive() || killedUnit == null) return;
             lastPlayerKillTime = Time.time;
+            salvoHadHit = true;
             awaitingMissCheck = false;
+            pendingHitCallout = false;
+            pendingHitUnit = null;
+            pendingHitDisabledGraceUsed = false;
             currentStress01 = Mathf.Max(0f, currentStress01 - 0.14f);
 
             bool isAirKill = killedUnit.unit is Aircraft || killedUnit.definition is AircraftDefinition;
-            string tag = isAirKill ? "bda_splash" : "bda_hit";
+            bool isSamKill = !isAirKill && IsAirDefenseUnit(killedUnit);
+            if (!isAirKill && !isSamKill && (Time.time - lastBdaHitSpokenTime) < 3.5f)
+                return;
+
+            string tag = isAirKill
+                ? "bda_splash"
+                : (isSamKill && WsoVoiceLibrary.HasTagInAnyMood("bda_sam_killed") ? "bda_sam_killed" : "bda_hit");
             Enqueue(tag, WsoPriority.Normal, 6.0f, "bda_kill", 5.0f);
         }
 
@@ -2864,6 +3801,82 @@ namespace F4PhantomMod
                 if (actionType != FactionHQ.RewardType.Kill || killedUnit == null) return;
                 F4KillMarkSystem.RecordLocalPlayerKill(killedUnit);
                 F4WsoVoiceController.NotifyLocalPlayerKill(killedUnit);
+            }
+            catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(Unit), nameof(Unit.RecordDamage))]
+    public static class F4UnitRecordDamage_WsoPatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(Unit __instance, PersistentID lastDamagedBy, float damageAmount)
+        {
+            try
+            {
+                if (__instance == null || damageAmount <= 0.05f) return;
+                F4WsoVoiceController.NotifyUnitRecordDamage(__instance, lastDamagedBy, damageAmount);
+            }
+            catch { }
+        }
+    }
+
+    [HarmonyPatch]
+    public static class F4MissileDetonate_WsoPatch
+    {
+        [HarmonyTargetMethod]
+        public static MethodBase TargetMethod()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            foreach (MethodInfo m in typeof(Missile).GetMethods(flags))
+            {
+                if (!m.Name.StartsWith("UserCode_RpcDetonate", StringComparison.Ordinal)) continue;
+                var ps = m.GetParameters();
+                if (ps.Length == 7 &&
+                    ps[0].ParameterType == typeof(Unit) &&
+                    ps[1].ParameterType == typeof(bool) &&
+                    ps[2].ParameterType == typeof(Vector3) &&
+                    ps[3].ParameterType == typeof(bool) &&
+                    ps[4].ParameterType == typeof(bool) &&
+                    ps[5].ParameterType == typeof(bool))
+                {
+                    return m;
+                }
+            }
+            return AccessTools.Method(typeof(Missile), "RpcDetonate", new[]
+            {
+                typeof(Unit), typeof(bool), typeof(Vector3), typeof(bool), typeof(bool), typeof(bool), typeof(Vector3)
+            });
+        }
+
+        [HarmonyPrefix]
+        public static void Prefix(Missile __instance, Unit __0, bool __1, Vector3 __2, bool __3, bool __4, bool __5)
+        {
+            try
+            {
+                if (__instance == null) return;
+                F4WsoVoiceController.NotifyMissileDetonated(__instance, __0, __1, __2, __3, __4, __5);
+            }
+            catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(Shockwave), "Start")]
+    public static class F4ShockwaveStart_WsoPatch
+    {
+        private static readonly FieldInfo YieldKilotonsField = AccessTools.Field(typeof(Shockwave), "yieldKilotons");
+
+        [HarmonyPostfix]
+        public static void Postfix(Shockwave __instance)
+        {
+            try
+            {
+                if (__instance == null || YieldKilotonsField == null) return;
+                float yieldKt = (float)YieldKilotonsField.GetValue(__instance);
+                if (yieldKt >= 0.5f)
+                {
+                    F4WsoVoiceController.NotifyNuclearDetonation(__instance.transform.position);
+                }
             }
             catch { }
         }
@@ -4106,10 +5119,11 @@ namespace F4PhantomMod
         {
             if (cockpitHolder == null) return;
 
-            Texture2D texFace = CreateCassetteFaceTexture(out Texture2D nrmFace);
+            Texture2D texFace = CreateCassetteFaceTexture(out _);
             if (CassetteFaceMat == null)
             {
-                CassetteFaceMat = F4Loader.MakeCockpitMat("F4E_Cockpit_CassetteFaceMat", Color.white, 0.28f, 0.26f, texFace, true, nrmFace);
+                // Nuclear Option strips (_NORMALMAP + _EMISSION) from URP/Lit: use compiled (_EMISSION) variant.
+                CassetteFaceMat = F4Loader.MakeCockpitMat("F4E_Cockpit_CassetteFaceMat", Color.white, 0.28f, 0.26f, texFace, true, null);
                 if (CassetteFaceMat != null && CassetteFaceMat.HasProperty("_EmissionColor"))
                 {
                     CassetteFaceMat.EnableKeyword("_EMISSION");
@@ -5681,6 +6695,7 @@ namespace F4PhantomMod
             {
                 isPlayingState = true;
                 StartTrackAtIndex(GetCurrentLibraryTrackIndex());
+                F4WsoVoiceController.NotifyCassetteMusicStarted();
                 return;
             }
 
@@ -5705,6 +6720,7 @@ namespace F4PhantomMod
                 }
                 var t = F4CassetteMusicLibrary.GetTrack(GetCurrentLibraryTrackIndex());
                 ReportDeckHud($"Cassette Playing: {(t != null ? t.Title : "Tape")}");
+                F4WsoVoiceController.NotifyCassetteMusicStarted();
             }
         }
 
@@ -5713,6 +6729,7 @@ namespace F4PhantomMod
             int count = F4CassetteMusicLibrary.Count;
             if (count <= 0) return;
 
+            bool wasPlayingBefore = isPlayingState;
             trackIndex = ((trackIndex + delta) % count + count) % count;
             isPlayingState = true;
             if (manual)
@@ -5724,6 +6741,10 @@ namespace F4PhantomMod
                 reelImpulseDir = delta >= 0 ? 1f : -1f;
             }
             StartTrackAtIndex(GetCurrentLibraryTrackIndex());
+            if (manual && !wasPlayingBefore)
+            {
+                F4WsoVoiceController.NotifyCassetteMusicStarted();
+            }
         }
 
         private void StartTrackAtIndex(int idx)

@@ -23,11 +23,20 @@ namespace F4PhantomMod
         All = 99
     }
 
+    public enum F4WsoWeaselJamMode
+    {
+        AutoAll = 0,
+        SamOnly = 1,
+        LockOnly = 2,
+        Off = 3
+    }
+
     /// <summary>
-    /// F-4E Phantom II Backseat WSO Tactical Systems:
+    /// F-4E / F-4G Phantom II Backseat WSO Tactical Systems:
     ///   1. WSO Smart Defensive Officer (Auto-Flares & Capacitor-Managed Auto-Jammer Timing)
-    ///   2. WSO Auto-Pickle / AN/ASQ-91 LABS Toss-Bombing & CCRP Computer
-    /// Both systems dynamically scale with WSO stress/wounds and go completely OFFLINE if
+    ///   2. WSO F-4G Wild Weasel EWO (AN/APR-38 Chin Offensive Auto-Jammer)
+    ///   3. WSO Auto-Pickle / AN/ASQ-91 LABS Toss-Bombing & CCRP Computer
+    /// All systems dynamically scale with WSO stress/wounds and go completely OFFLINE if
     /// the WSO independently ejects or is KIA.
     /// </summary>
     public class F4WsoTacticalController : MonoBehaviour
@@ -39,14 +48,16 @@ namespace F4PhantomMod
             new Dictionary<Aircraft, F4WsoTacticalController>();
 
         internal static bool s_InternalWsoCmCall;
+        internal static bool s_InternalWsoWeaselFire;
 
-        // Cached reflection into CountermeasureManager.countermeasureStations
+        // Cached reflection into CountermeasureManager.countermeasureStations & Radar.jamAccumulation
         private static bool s_CmReflectionInit;
         private static FieldInfo s_CmStationsField;
         private static FieldInfo s_StationThreatTypesField;
         private static FieldInfo s_StationAmmoField;
         private static FieldInfo s_StationMaxAmmoField;
         private static FieldInfo s_StationDisplayNameField;
+        private static FieldInfo s_RadarJamAccumField;
 
         private static void EnsureCmReflection()
         {
@@ -64,6 +75,7 @@ namespace F4PhantomMod
                     s_StationMaxAmmoField = stationType.GetField("maxAmmo", bf);
                     s_StationDisplayNameField = stationType.GetField("displayName", bf);
                 }
+                s_RadarJamAccumField = AccessTools.Field(typeof(Radar), "jamAccumulation");
             }
             catch (Exception ex)
             {
@@ -126,6 +138,54 @@ namespace F4PhantomMod
 
         public bool IsActivelyHoldingCm => wsoHoldingCm;
         public byte ActiveWsoStationIndex => wsoActiveStationIdx;
+
+        // =====================================================================
+        // System 3: WSO F-4G Wild Weasel EWO (AN/APR-38 Chin Offensive Jammer)
+        // =====================================================================
+        private struct RwrEmitterRecord
+        {
+            public Unit Emitter;
+            public float LastSeenTime;
+            public float PeakPower;
+            public bool HardLock;
+        }
+
+        private F4WsoWeaselJamMode weaselJamMode = F4WsoWeaselJamMode.AutoAll;
+        private WeaponStation weaselJamStation;
+        private JammingPod weaselJamPod;
+        private bool weaselHasChinJammer;
+        private float nextWeaselStationScanTime;
+
+        private readonly Dictionary<PersistentID, RwrEmitterRecord> recentRwrEmitters =
+            new Dictionary<PersistentID, RwrEmitterRecord>();
+        private readonly List<PersistentID> staleRwrEmitters = new List<PersistentID>();
+        private float nextPruneRwrTime;
+
+        private Unit weaselTarget;
+        private float weaselTargetHoldUntil;
+        private float weaselLastActiveTime = -100f;
+        private float weaselSpawnTime;
+        private PersistentID weaselLastPilotLockId;
+        private bool weaselCapRecharging;
+        private bool weaselHasFiredSinceCharge;
+        private bool weaselCurrentlyJamming;
+        private float weaselPilotOverrideUntil;
+        private readonly HashSet<PersistentID> weaselBlindedCalledIds = new HashSet<PersistentID>();
+        private readonly HashSet<PersistentID> weaselSeenCandidateIds = new HashSet<PersistentID>();
+
+        private string weaselHudStateText = "STBY";
+        private Color weaselHudStateColor = new Color(0.55f, 0.94f, 0.68f, 1f);
+
+        internal bool IsWeaselJamStation(WeaponStation station)
+        {
+            return station != null && weaselJamStation != null && ReferenceEquals(station, weaselJamStation);
+        }
+
+        internal void NotifyPilotManualWeaselFire()
+        {
+            weaselPilotOverrideUntil = Time.time + 1.80f;
+            weaselCurrentlyJamming = false;
+        }
 
         // =====================================================================
         // System 2: WSO Auto-Pickle / AN/ASQ-91 LABS Toss-Bombing Computer
@@ -232,6 +292,11 @@ namespace F4PhantomMod
             if (Plugin.EnableWsoAutoDefense != null && !Plugin.EnableWsoAutoDefense.Value)
                 defenseMode = F4WsoDefenseMode.Off;
 
+            if (Plugin.EnableWsoWeaselJammer != null && !Plugin.EnableWsoWeaselJammer.Value)
+                weaselJamMode = F4WsoWeaselJamMode.Off;
+
+            weaselSpawnTime = Time.time;
+
             InitAvionicAudio();
         }
 
@@ -333,6 +398,8 @@ namespace F4PhantomMod
             if (!IsLocalPlayerActive())
             {
                 if (wsoHoldingCm) ReleaseWsoCountermeasureHold();
+                weaselCurrentlyJamming = false;
+                weaselTarget = null;
                 labsArmed = false;
                 labsRippleInProgress = false;
                 return;
@@ -341,7 +408,7 @@ namespace F4PhantomMod
             bool wsoOnboard = IsWsoAliveAndOnboard();
             if (prevWsoOnboard && !wsoOnboard)
             {
-                // WSO just bailed out, ejected, or was KIA -> immediately kill both systems!
+                // WSO just bailed out, ejected, or was KIA -> immediately kill all WSO tactical systems!
                 HandleWsoWentOffline();
             }
             prevWsoOnboard = wsoOnboard;
@@ -352,6 +419,7 @@ namespace F4PhantomMod
             }
 
             UpdateSmartDefenseOfficer(wsoOnboard);
+            UpdateWeaselOffensiveJammer(wsoOnboard);
             UpdateLabsAutoPickle(wsoOnboard);
         }
 
@@ -360,6 +428,10 @@ namespace F4PhantomMod
             ReleaseWsoCountermeasureHold();
             cmCurrentlyFiringFlare = false;
             cmCurrentlyFiringEcm = false;
+
+            weaselCurrentlyJamming = false;
+            weaselTarget = null;
+            weaselCapRecharging = false;
 
             bool wasArmed = labsArmed || labsRippleInProgress;
             labsArmed = false;
@@ -395,7 +467,7 @@ namespace F4PhantomMod
                     {
                         ReleaseWsoCountermeasureHold();
                         PlayAvionicClip(clipDisarm, 0.40f);
-                        NotifyWsoOrCaption("ack", "WSO Defensive Officer: MANUAL — you've got countermeasures.", "wso_cm_mode", 1.5f);
+                        NotifyWsoOrCaption("ack", "WSO Defensive Officer: MANUAL — you've got countermeasures.", "wso_cm_mode", 1.5f, forceCaption: true);
                     }
                     else
                     {
@@ -407,12 +479,60 @@ namespace F4PhantomMod
                             F4WsoDefenseMode.EcmOnly => "ECM ONLY — I'll run the jammer.",
                             _ => "MANUAL"
                         };
-                        NotifyWsoOrCaption("ack", $"WSO Defensive Officer: {modeDesc}", "wso_cm_mode", 1.5f);
+                        NotifyWsoOrCaption("ack", $"WSO Defensive Officer: {modeDesc}", "wso_cm_mode", 1.5f, forceCaption: true);
                     }
                 }
             }
 
-            // 2. WSO Auto-Pickle / LABS Toss-Bombing Computer (default: F5; Shift+F5 cycles ripple)
+            // 2. WSO F-4G Wild Weasel EWO Offensive Chin Jammer mode cycle (default: Semicolon ';')
+            if ((Plugin.EnableWsoWeaselJammer == null || Plugin.EnableWsoWeaselJammer.Value) &&
+                Plugin.WsoWeaselJammerKey != null &&
+                Plugin.WsoWeaselJammerKey.Value != KeyCode.None &&
+                Input.GetKeyDown(Plugin.WsoWeaselJammerKey.Value))
+            {
+                if (!weaselHasChinJammer || weaselJamStation == null || weaselJamPod == null)
+                {
+                    RefreshWeaselJammerStation();
+                }
+
+                if (!weaselHasChinJammer)
+                {
+                    PlayAvionicClip(clipError, 0.44f);
+                    NotifyCaption("AN/APR-38 WILD WEASEL JAMMER NOT EQUIPPED (SELECT IN CHIN BAY)", isSystemNotice: true);
+                }
+                else if (!wsoOnboard)
+                {
+                    PlayAvionicClip(clipError, 0.45f);
+                    NotifyCaption("WSO OFFLINE — WILD WEASEL AUTO-JAMMER UNAVAILABLE (MANUAL FIRE ONLY)", isSystemNotice: true);
+                }
+                else
+                {
+                    weaselJamMode = (F4WsoWeaselJamMode)(((int)weaselJamMode + 1) % 4);
+                    if (weaselJamMode == F4WsoWeaselJamMode.Off)
+                    {
+                        weaselCurrentlyJamming = false;
+                        weaselTarget = null;
+                        weaselTargetHoldUntil = 0f;
+                        weaselCapRecharging = false;
+                        PlayAvionicClip(clipDisarm, 0.40f);
+                        NotifyWsoOrCaption("wso_jam_off", "APR-38 Wild Weasel jammer standing down — manual pilot control.", "wso_jam_mode", 1.5f, forceCaption: true);
+                    }
+                    else
+                    {
+                        PlayAvionicClip(clipArm, 0.42f);
+                        string modeDesc = weaselJamMode switch
+                        {
+                            F4WsoWeaselJamMode.AutoAll => "AUTO — jamming locked targets & hostile radars!",
+                            F4WsoWeaselJamMode.SamOnly => "SAM ONLY — prioritizing surface & naval SAM radars!",
+                            F4WsoWeaselJamMode.LockOnly => "LOCK ONLY — jamming your locked target only.",
+                            _ => "OFF"
+                        };
+                        NotifyWsoOrCaption("wso_jam_online", $"Wild Weasel EWO: {modeDesc}", "wso_jam_mode", 1.5f, forceCaption: true);
+                    }
+                }
+            }
+
+            // 3. WSO Auto-Pickle / LABS Toss-Bombing Computer (default: F5; Shift+F5 cycles ripple)
             if ((Plugin.EnableWsoAutoPickle == null || Plugin.EnableWsoAutoPickle.Value) &&
                 Plugin.WsoAutoPickleKey != null &&
                 Plugin.WsoAutoPickleKey.Value != KeyCode.None &&
@@ -462,7 +582,7 @@ namespace F4PhantomMod
                 labsRippleDropsLeft = 0;
                 labsLastCountdownSec = 99;
                 PlayAvionicClip(clipDisarm, 0.42f);
-                NotifyWsoOrCaption("ack", "LABS computer safe — standing down auto-pickle.", "wso_labs_arm", 1.5f);
+                NotifyWsoOrCaption("ack", "LABS computer safe — standing down auto-pickle.", "wso_labs_arm", 1.5f, forceCaption: true);
                 return;
             }
 
@@ -485,24 +605,24 @@ namespace F4PhantomMod
             bool bombSelected = IsBombStation(st);
             if (!bombSelected)
             {
-                NotifyWsoOrCaption("ack", "LABS armed in standby — select bombs and lock a target!", "wso_labs_arm", 2.0f);
+                NotifyWsoOrCaption("ack", "LABS armed in standby — select bombs and lock a target!", "wso_labs_arm", 2.0f, forceCaption: true);
             }
             else if (st.WeaponInfo.nuclear)
             {
                 if (!labsRippleUserOverrodeNuke) labsRipple = F4WsoLabsRipple.Single;
-                NotifyWsoOrCaption("ack", "LABS armed for special weapon — line up or pull up to toss, I've got the pickle!", "wso_labs_arm", 2.0f);
+                NotifyWsoOrCaption("ack", "LABS armed for special weapon — line up or pull up to toss, I've got the pickle!", "wso_labs_arm", 2.0f, forceCaption: true);
             }
             else
             {
-                NotifyWsoOrCaption("ack", $"LABS auto-pickle armed ({FormatRippleShort(labsRipple)}) — line up on the CCRP line, I've got the pickle!", "wso_labs_arm", 2.0f);
+                NotifyWsoOrCaption("ack", $"LABS auto-pickle armed ({FormatRippleShort(labsRipple)}) — line up on the CCRP line, I've got the pickle!", "wso_labs_arm", 2.0f, forceCaption: true);
             }
         }
 
-        private void NotifyWsoOrCaption(string voiceTag, string caption, string eventKey, float cooldown, bool interrupt = false)
+        private void NotifyWsoOrCaption(string voiceTag, string caption, string eventKey, float cooldown, bool interrupt = false, bool forceCaption = false)
         {
             if (wsoVoice != null)
             {
-                wsoVoice.TriggerTacticalCallout(voiceTag, caption, cooldown, eventKey, interrupt: interrupt, isSystemNotice: false);
+                wsoVoice.TriggerTacticalCallout(voiceTag, caption, cooldown, eventKey, interrupt: interrupt, isSystemNotice: false, forceCaption: forceCaption);
             }
         }
 
@@ -519,8 +639,32 @@ namespace F4PhantomMod
         // =====================================================================
         private void HandleRadarWarning(Aircraft.OnRadarWarning ev)
         {
-            if (!ev.detected || !ev.isTarget || ev.emitter == null || ev.emitter.disabled) return;
-            if (ev.power < 0.25f) return;
+            if (!ev.detected || ev.emitter == null || ev.emitter.disabled) return;
+
+            if (aircraft != null && ev.emitter.NetworkHQ != aircraft.NetworkHQ)
+            {
+                PersistentID pid = ev.emitter.persistentID;
+                if (recentRwrEmitters.TryGetValue(pid, out RwrEmitterRecord rec))
+                {
+                    rec.Emitter = ev.emitter;
+                    rec.LastSeenTime = Time.time;
+                    rec.PeakPower = Mathf.Max(rec.PeakPower * 0.85f, ev.power);
+                    rec.HardLock = rec.HardLock || (ev.isTarget && ev.power >= 0.25f);
+                    recentRwrEmitters[pid] = rec;
+                }
+                else
+                {
+                    recentRwrEmitters[pid] = new RwrEmitterRecord
+                    {
+                        Emitter = ev.emitter,
+                        LastSeenTime = Time.time,
+                        PeakPower = ev.power,
+                        HardLock = ev.isTarget && ev.power >= 0.25f
+                    };
+                }
+            }
+
+            if (!ev.isTarget || ev.power < 0.25f) return;
             lastHardRadarLockTime = Time.time;
             lastHardRadarLockPower = ev.power;
         }
@@ -922,6 +1066,465 @@ namespace F4PhantomMod
                     else
                         cmHudStateText = "RDY";
                     cmHudStateColor = new Color(0.55f, 0.94f, 0.68f, 1f);
+                }
+            }
+        }
+
+        // =====================================================================
+        // SYSTEM 3: WSO F-4G WILD WEASEL EWO (AN/APR-38 CHIN OFFENSIVE JAMMER)
+        // =====================================================================
+        private void RefreshWeaselJammerStation()
+        {
+            EnsureCmReflection();
+            weaselJamStation = null;
+            weaselJamPod = null;
+            weaselHasChinJammer = false;
+
+            if (aircraft == null || aircraft.weaponStations == null) return;
+
+            WeaponStation fallbackStation = null;
+            JammingPod fallbackPod = null;
+
+            for (int i = 0; i < aircraft.weaponStations.Count; i++)
+            {
+                WeaponStation st = aircraft.weaponStations[i];
+                if (st == null || st.WeaponInfo == null || !st.WeaponInfo.jammer || st.Weapons == null)
+                    continue;
+
+                for (int j = 0; j < st.Weapons.Count; j++)
+                {
+                    if (st.Weapons[j] is JammingPod pod && pod != null)
+                    {
+                        bool isF4GChin = st.Number == 0 ||
+                                         (st.WeaponInfo.weaponName != null &&
+                                          st.WeaponInfo.weaponName.IndexOf("APR-38", StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (isF4GChin)
+                        {
+                            weaselJamStation = st;
+                            weaselJamPod = pod;
+                            weaselHasChinJammer = true;
+                            return;
+                        }
+                        if (fallbackStation == null)
+                        {
+                            fallbackStation = st;
+                            fallbackPod = pod;
+                        }
+                    }
+                }
+            }
+
+            if (fallbackStation != null && fallbackPod != null)
+            {
+                weaselJamStation = fallbackStation;
+                weaselJamPod = fallbackPod;
+                weaselHasChinJammer = true;
+            }
+        }
+
+        private static bool IsTargetRadarBlinded(Unit target)
+        {
+            if (target == null || target.disabled) return false;
+            Radar targetRadar = target.radar as Radar;
+            if (targetRadar == null) return false;
+            if (targetRadar.IsJammed()) return true;
+            if (s_RadarJamAccumField != null)
+            {
+                try
+                {
+                    return (float)s_RadarJamAccumField.GetValue(targetRadar) >= 0.90f;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private static string FormatWeaselTargetShort(Unit target)
+        {
+            if (target == null) return "TGT";
+            string raw = null;
+            if (target.definition != null)
+            {
+                if (!string.IsNullOrEmpty(target.definition.code)) raw = target.definition.code;
+                else if (!string.IsNullOrEmpty(target.definition.unitName)) raw = target.definition.unitName;
+            }
+            if (string.IsNullOrEmpty(raw)) raw = target.unitName;
+            if (string.IsNullOrEmpty(raw)) return "RADAR";
+
+            raw = raw.Trim().ToUpperInvariant();
+            if (raw.Length > 9) raw = raw.Substring(0, 9).TrimEnd();
+            return raw;
+        }
+
+        private bool IsHostileRadarCandidate(Unit u, GlobalPosition acPos, float maxRange, bool samOnly, out bool isSurfaceAirDef, out float dist)
+        {
+            isSurfaceAirDef = false;
+            dist = float.MaxValue;
+
+            if (u == null || u.disabled || u == aircraft || u is Missile) return false;
+            if (aircraft.NetworkHQ != null && u.NetworkHQ == aircraft.NetworkHQ) return false;
+
+            dist = (u.GlobalPosition() - acPos).magnitude;
+            if (dist < 120f || dist > maxRange) return false;
+
+            bool hasRadar = u.HasRadarEmission() || (u.radar is Radar);
+            if (!hasRadar) return false;
+
+            bool isAir = u is Aircraft;
+            float antiAir = u.definition != null ? u.definition.roleIdentity.antiAir : 0f;
+            isSurfaceAirDef = !isAir && (hasRadar || antiAir >= 0.25f);
+
+            if (samOnly && !isSurfaceAirDef) return false;
+            return true;
+        }
+
+        private Unit SelectWeaselJamTarget(float maxRange, out bool fromPilotLock)
+        {
+            fromPilotLock = false;
+            if (aircraft == null) return null;
+
+            bool samOnly = weaselJamMode == F4WsoWeaselJamMode.SamOnly;
+            bool lockOnly = weaselJamMode == F4WsoWeaselJamMode.LockOnly;
+            GlobalPosition acPos = aircraft.GlobalPosition();
+
+            weaselSeenCandidateIds.Clear();
+
+            Unit bestUnit = null;
+            float bestScore = float.MinValue;
+            bool bestFromLock = false;
+
+            // 1. Pilot's locked targets (highest priority — Bear always supports the pilot's designated threat)
+            if (aircraft.weaponManager != null)
+            {
+                List<Unit> locked = aircraft.weaponManager.GetTargetList();
+                if (locked != null)
+                {
+                    for (int i = 0; i < locked.Count; i++)
+                    {
+                        Unit u = locked[i];
+                        if (u == null) continue;
+                        if (!IsHostileRadarCandidate(u, acPos, maxRange, samOnly, out bool isSurfSam, out float dist))
+                            continue;
+
+                        weaselSeenCandidateIds.Add(u.persistentID);
+                        float score = 5000f + (isSurfSam ? 400f : 0f) - dist * 0.025f;
+                        if (u == weaselTarget) score += 650f;
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            bestUnit = u;
+                            bestFromLock = true;
+                        }
+                    }
+                }
+            }
+
+            if (lockOnly || bestFromLock)
+            {
+                fromPilotLock = bestFromLock;
+                return bestUnit;
+            }
+
+            float now = Time.time;
+            bool holdCurrent = weaselTarget != null &&
+                               now < weaselTargetHoldUntil &&
+                               IsHostileRadarCandidate(weaselTarget, acPos, maxRange, samOnly, out _, out _);
+
+            // 2. Active RWR emitters painting or hard-locking our Phantom
+            bool currentIsHardLocking = false;
+            if (weaselTarget != null && recentRwrEmitters.TryGetValue(weaselTarget.persistentID, out RwrEmitterRecord curRec))
+            {
+                currentIsHardLocking = curRec.HardLock && (now - curRec.LastSeenTime <= 2.6f);
+            }
+
+            foreach (var kv in recentRwrEmitters)
+            {
+                RwrEmitterRecord rec = kv.Value;
+                if (now - rec.LastSeenTime > 6.0f) continue;
+                Unit u = rec.Emitter;
+                if (u == null || weaselSeenCandidateIds.Contains(u.persistentID)) continue;
+                if (!IsHostileRadarCandidate(u, acPos, maxRange, samOnly, out bool isSurfSam, out float dist))
+                    continue;
+
+                weaselSeenCandidateIds.Add(u.persistentID);
+                bool activeHardLock = rec.HardLock && (now - rec.LastSeenTime <= 2.6f);
+                // While holding a committed target, only allow an unblinded active SAM hard-lock to preempt early
+                if (holdCurrent && u != weaselTarget && !(activeHardLock && isSurfSam && !currentIsHardLocking && !IsTargetRadarBlinded(u)))
+                    continue;
+
+                float score = activeHardLock
+                    ? (isSurfSam ? 3800f : 3200f)
+                    : (isSurfSam ? 2200f : 1600f);
+                score += Mathf.Clamp01(rec.PeakPower) * 300f - dist * 0.03f;
+                if (u == weaselTarget) score += 750f;
+                else if (IsTargetRadarBlinded(u)) score -= 420f;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestUnit = u;
+                    bestFromLock = false;
+                }
+            }
+
+            if (holdCurrent && bestUnit == null)
+            {
+                fromPilotLock = false;
+                return weaselTarget;
+            }
+
+            // 3. Tracked enemy radar units in FactionHQ trackingDatabase
+            if (!holdCurrent && aircraft.NetworkHQ != null && aircraft.NetworkHQ.trackingDatabase != null)
+            {
+                foreach (TrackingInfo ti in aircraft.NetworkHQ.trackingDatabase.Values)
+                {
+                    if (ti == null || !ti.TryGetUnit(out Unit u) || u == null) continue;
+                    if (weaselSeenCandidateIds.Contains(u.persistentID)) continue;
+                    if (!IsHostileRadarCandidate(u, acPos, maxRange, samOnly, out bool isSurfSam, out float dist))
+                        continue;
+
+                    weaselSeenCandidateIds.Add(u.persistentID);
+                    float antiAir = u.definition != null ? u.definition.roleIdentity.antiAir : 0f;
+                    float score = isSurfSam ? (1200f + antiAir * 400f) : 650f;
+                    score -= dist * 0.03f;
+                    if (u == weaselTarget) score += 750f;
+                    else if (IsTargetRadarBlinded(u)) score -= 350f;
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestUnit = u;
+                        bestFromLock = false;
+                    }
+                }
+            }
+
+            fromPilotLock = bestFromLock;
+            return bestUnit;
+        }
+
+        private void UpdateWeaselOffensiveJammer(bool wsoOnboard)
+        {
+            weaselCurrentlyJamming = false;
+
+            if (Time.time >= nextWeaselStationScanTime || (weaselHasChinJammer && (weaselJamStation == null || weaselJamPod == null)))
+            {
+                nextWeaselStationScanTime = Time.time + 0.55f;
+                RefreshWeaselJammerStation();
+            }
+
+            // Prune stale RWR emitters periodically
+            if (Time.time >= nextPruneRwrTime && recentRwrEmitters.Count > 0)
+            {
+                nextPruneRwrTime = Time.time + 2.0f;
+                staleRwrEmitters.Clear();
+                float cutoff = Time.time - 8.0f;
+                foreach (var kv in recentRwrEmitters)
+                {
+                    if (kv.Value.Emitter == null || kv.Value.Emitter.disabled || kv.Value.LastSeenTime < cutoff)
+                        staleRwrEmitters.Add(kv.Key);
+                }
+                for (int i = 0; i < staleRwrEmitters.Count; i++)
+                    recentRwrEmitters.Remove(staleRwrEmitters[i]);
+            }
+
+            if (Plugin.EnableWsoWeaselJammer != null && !Plugin.EnableWsoWeaselJammer.Value)
+            {
+                weaselTarget = null;
+                return;
+            }
+
+            if (!weaselHasChinJammer || weaselJamStation == null || weaselJamPod == null)
+            {
+                weaselTarget = null;
+                weaselHudStateText = "NONE";
+                weaselHudStateColor = new Color(0.60f, 0.66f, 0.63f, 1f);
+                return;
+            }
+
+            if (!wsoOnboard)
+            {
+                weaselTarget = null;
+                weaselHudStateText = "MANUAL ONLY";
+                weaselHudStateColor = IsWsoKIA()
+                    ? new Color(1.00f, 0.36f, 0.36f, 1f)
+                    : new Color(1.00f, 0.72f, 0.34f, 1f);
+                return;
+            }
+
+            if (weaselJamMode == F4WsoWeaselJamMode.Off)
+            {
+                weaselTarget = null;
+                weaselHudStateText = "MANUAL";
+                weaselHudStateColor = new Color(0.62f, 0.70f, 0.66f, 1f);
+                return;
+            }
+
+            if (powerSupply == null && aircraft != null)
+            {
+                powerSupply = aircraft.GetPowerSupply();
+            }
+
+            // Yield immediately when pilot manually fires Station 0
+            if (Time.time < weaselPilotOverrideUntil)
+            {
+                weaselHudStateText = "PILOT OVRD";
+                weaselHudStateColor = new Color(0.95f, 0.85f, 0.42f, 1f);
+                return;
+            }
+
+            // Post-spawn warm-up grace window while PowerSupply finishes initializing on airspawn/carrier/runway
+            if (Time.time - weaselSpawnTime < 4.0f)
+            {
+                weaselTarget = null;
+                weaselHudStateText = "STBY";
+                weaselHudStateColor = new Color(0.55f, 0.94f, 0.68f, 1f);
+                return;
+            }
+
+            // Ground / carrier deck safety while gear is down at low speed or on the ground
+            float speedMs = aircraft.rb != null ? aircraft.rb.velocity.magnitude : 0f;
+            if (aircraft.gearDeployed && (aircraft.radarAlt < 8f || speedMs < 35f))
+            {
+                weaselTarget = null;
+                weaselHudStateText = "GND SAFE";
+                weaselHudStateColor = new Color(0.62f, 0.72f, 0.66f, 1f);
+                return;
+            }
+
+            // Yield capacitor priority while System 1 is actively burning defensive ECM on an inbound radar missile
+            if (cmCurrentlyFiringEcm)
+            {
+                weaselHudStateText = "DEF ECM";
+                weaselHudStateColor = new Color(0.42f, 0.86f, 1.00f, 1f);
+                return;
+            }
+
+            float avionicsDmg = GetAvionicsDamage01();
+            if (avionicsDmg >= 0.85f)
+            {
+                weaselTarget = null;
+                weaselHudStateText = "AVIONICS DMG";
+                weaselHudStateColor = new Color(1.00f, 0.40f, 0.36f, 1f);
+                return;
+            }
+
+            float maxRange = 30000f;
+            if (weaselJamStation.WeaponInfo != null && weaselJamStation.WeaponInfo.targetRequirements.maxRange > 500f)
+            {
+                maxRange = Mathf.Clamp(weaselJamStation.WeaponInfo.targetRequirements.maxRange, 10000f, 45000f);
+            }
+
+            Unit candidate = SelectWeaselJamTarget(maxRange, out bool fromPilotLock);
+            float charge01 = powerSupply != null ? Mathf.Clamp01(powerSupply.GetCharge()) : 1f;
+
+            if (candidate == null)
+            {
+                weaselTarget = null;
+                if (weaselCapRecharging && charge01 >= 0.50f)
+                {
+                    weaselCapRecharging = false;
+                }
+                weaselHudStateText = $"STBY {Mathf.RoundToInt(charge01 * 100f)}%";
+                weaselHudStateColor = new Color(0.55f, 0.94f, 0.68f, 1f);
+                return;
+            }
+
+            WsoMood mood = GetCurrentWsoMood();
+            float capFloor = mood == WsoMood.Wounded ? 0.26f : 0.18f;
+            float capResume = mood == WsoMood.Wounded ? 0.54f : 0.46f;
+
+            if (weaselCapRecharging)
+            {
+                if (charge01 >= capResume)
+                {
+                    weaselCapRecharging = false;
+                    if (weaselHasFiredSinceCharge)
+                    {
+                        weaselHasFiredSinceCharge = false;
+                        weaselLastActiveTime = Time.time; // cap_ready already announces resume; don't double-call wso_jam_engaging
+                        NotifyWsoOrCaption("wso_jam_cap_ready", "Capacitor charged — APR-38 jammer back online!", "wso_jam_cap_ready", 12.0f);
+                    }
+                }
+                else
+                {
+                    weaselTarget = candidate;
+                    weaselHudStateText = $"CAP CHG {Mathf.RoundToInt(charge01 * 100f)}%";
+                    weaselHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
+                    return;
+                }
+            }
+            else if (charge01 <= capFloor)
+            {
+                weaselCapRecharging = true;
+                weaselTarget = candidate;
+                weaselHudStateText = $"CAP CHG {Mathf.RoundToInt(charge01 * 100f)}%";
+                weaselHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
+                // Only call out "capacitor low" if the jammer actually fired and drained it (never on initial spawn/cold charge)
+                if (weaselHasFiredSinceCharge)
+                {
+                    NotifyWsoOrCaption("wso_jam_cap_low", "Jammer capacitor low — cycling for recharge!", "wso_jam_cap_low", 12.0f);
+                }
+                return;
+            }
+
+            // Engage the AN/APR-38 chin jammer in the background without disturbing pilot's selected weapon!
+            bool startingFromIdle = (Time.time - weaselLastActiveTime) > 6.0f;
+            if (candidate != weaselTarget)
+            {
+                weaselTarget = candidate;
+                weaselTargetHoldUntil = Time.time + 6.5f;
+            }
+            weaselLastActiveTime = Time.time;
+
+            s_InternalWsoWeaselFire = true;
+            try
+            {
+                weaselJamPod.SetTarget(candidate);
+                weaselJamStation.Fire(aircraft, candidate);
+                weaselHasFiredSinceCharge = true;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[F4G Wild Weasel] Jammer fire error: {ex.Message}");
+            }
+            finally
+            {
+                s_InternalWsoWeaselFire = false;
+            }
+
+            weaselCurrentlyJamming = true;
+            string shortTgt = FormatWeaselTargetShort(candidate);
+            bool blindedNow = IsTargetRadarBlinded(candidate);
+            if (blindedNow)
+            {
+                weaselHudStateText = $"BLIND {shortTgt}";
+                weaselHudStateColor = new Color(0.45f, 1.00f, 0.72f, 1f);
+                if (weaselBlindedCalledIds.Add(candidate.persistentID))
+                {
+                    NotifyWsoOrCaption("wso_jam_target_blind", "Target radar's blind — take the shot!", "wso_jam_blind", 14.0f);
+                }
+            }
+            else
+            {
+                weaselHudStateText = $"JAM {shortTgt}";
+                weaselHudStateColor = new Color(0.32f, 0.92f, 1.00f, 1f);
+            }
+
+            if (fromPilotLock)
+            {
+                if (candidate.persistentID != weaselLastPilotLockId)
+                {
+                    weaselLastPilotLockId = candidate.persistentID;
+                    NotifyWsoOrCaption("wso_jam_locked_tgt", "Copy, burning your locked emitter!", "wso_jam_engage", 10.0f);
+                }
+            }
+            else
+            {
+                weaselLastPilotLockId = default;
+                if (startingFromIdle)
+                {
+                    NotifyWsoOrCaption("wso_jam_engaging", "Music's on — jamming hostile radar!", "wso_jam_engage", 18.0f);
                 }
             }
         }
@@ -1550,6 +2153,17 @@ namespace F4PhantomMod
             };
         }
 
+        private static string FormatWeaselModeShort(F4WsoWeaselJamMode m)
+        {
+            return m switch
+            {
+                F4WsoWeaselJamMode.AutoAll => "AUTO",
+                F4WsoWeaselJamMode.SamOnly => "SAM",
+                F4WsoWeaselJamMode.LockOnly => "LOCK",
+                _ => "OFF"
+            };
+        }
+
         private static string FormatRippleShort(F4WsoLabsRipple r)
         {
             return r switch
@@ -1564,6 +2178,7 @@ namespace F4PhantomMod
         private static string FormatKeyShort(KeyCode k)
         {
             if (k == KeyCode.Backslash) return "\\";
+            if (k == KeyCode.Semicolon) return ";";
             if (k == KeyCode.None) return "-";
             return k.ToString();
         }
@@ -1575,15 +2190,16 @@ namespace F4PhantomMod
             if (Plugin.ShowWsoTacticalHud != null && !Plugin.ShowWsoTacticalHud.Value) return;
 
             bool defenseEnabled = Plugin.EnableWsoAutoDefense == null || Plugin.EnableWsoAutoDefense.Value;
+            bool weaselEnabled = (Plugin.EnableWsoWeaselJammer == null || Plugin.EnableWsoWeaselJammer.Value) && weaselHasChinJammer;
             bool labsEnabled = Plugin.EnableWsoAutoPickle == null || Plugin.EnableWsoAutoPickle.Value;
-            if (!defenseEnabled && !labsEnabled) return;
+            if (!defenseEnabled && !weaselEnabled && !labsEnabled) return;
 
             EnsureGuiAssets();
 
             Color prevColor = GUI.color;
             try
             {
-                DrawTacticalStatusStrip(defenseEnabled, labsEnabled);
+                DrawTacticalStatusStrip(defenseEnabled, weaselEnabled, labsEnabled);
             }
             finally
             {
@@ -1591,15 +2207,15 @@ namespace F4PhantomMod
             }
         }
 
-        private void DrawTacticalStatusStrip(bool defenseEnabled, bool labsEnabled)
+        private void DrawTacticalStatusStrip(bool defenseEnabled, bool weaselEnabled, bool labsEnabled)
         {
             Rect meterRect = F4WsoVoiceController.ComputeStressMeterRect();
             bool meterShown = wsoVoice != null && wsoVoice.IsStressMeterVisible;
             WsoStressAnchor anchor = Plugin.WsoStressMeterPosition != null ? Plugin.WsoStressMeterPosition.Value : WsoStressAnchor.MidLeft;
 
             float width = meterRect.width;
-            int rows = (defenseEnabled ? 1 : 0) + (labsEnabled ? 1 : 0);
-            float height = rows == 2 ? 38f : 22f;
+            int rows = (defenseEnabled ? 1 : 0) + (weaselEnabled ? 1 : 0) + (labsEnabled ? 1 : 0);
+            float height = rows == 3 ? 54f : (rows == 2 ? 38f : 22f);
 
             float x = meterRect.x;
             float y;
@@ -1615,7 +2231,7 @@ namespace F4PhantomMod
             }
 
             bool wsoOnboard = IsWsoAliveAndOnboard();
-            bool activeHighlight = cmCurrentlyFiringFlare || cmCurrentlyFiringEcm || labsArmed || Time.time < labsPickleFlashUntil;
+            bool activeHighlight = cmCurrentlyFiringFlare || cmCurrentlyFiringEcm || weaselCurrentlyJamming || labsArmed || Time.time < labsPickleFlashUntil;
             Color borderCol;
             if (!wsoOnboard)
             {
@@ -1627,9 +2243,9 @@ namespace F4PhantomMod
             {
                 borderCol = new Color(1.00f, 0.65f, 0.22f, 0.85f);
             }
-            else if (cmCurrentlyFiringEcm)
+            else if (cmCurrentlyFiringEcm || weaselCurrentlyJamming)
             {
-                borderCol = new Color(0.38f, 0.85f, 1.00f, 0.85f);
+                borderCol = new Color(0.32f, 0.90f, 1.00f, 0.85f);
             }
             else if (Time.time < labsPickleFlashUntil)
             {
@@ -1675,7 +2291,29 @@ namespace F4PhantomMod
                 rowY += 16f;
             }
 
-            // Row 2: AN/ASQ-91 LABS Auto-Pickle
+            // Row 2: F-4G Wild Weasel EWO Offensive Chin Jammer (shown only when AN/APR-38 is equipped)
+            if (weaselEnabled)
+            {
+                string ewKey = Plugin.WsoWeaselJammerKey != null ? FormatKeyShort(Plugin.WsoWeaselJammerKey.Value) : ";";
+                string ewBadge = !wsoOnboard ? "OFFLINE" : FormatWeaselModeShort(weaselJamMode);
+                string ewHex = !wsoOnboard
+                    ? (IsWsoKIA() ? "#FF5A5A" : "#FFB454")
+                    : (weaselJamMode == F4WsoWeaselJamMode.Off ? "#8A9990" : (weaselCurrentlyJamming ? "#52EBFF" : "#7CFFA8"));
+                string rightHex = "#" + ColorUtility.ToHtmlStringRGB(weaselHudStateColor);
+
+                GUI.color = Color.white;
+                GUI.Label(
+                    new Rect(x + 8f, rowY, width - 16f, rowH),
+                    $"<color=#8EA496>EW [{ewKey}]</color> <color={ewHex}>{ewBadge}</color>",
+                    stripLeftStyle);
+                GUI.Label(
+                    new Rect(x + 8f, rowY, width - 16f, rowH),
+                    $"<color={rightHex}>{weaselHudStateText}</color>",
+                    stripRightStyle);
+                rowY += 16f;
+            }
+
+            // Row 3: AN/ASQ-91 LABS Auto-Pickle
             if (labsEnabled)
             {
                 string labsKey = Plugin.WsoAutoPickleKey != null ? FormatKeyShort(Plugin.WsoAutoPickleKey.Value) : "F5";
@@ -1783,6 +2421,30 @@ namespace F4PhantomMod
             // NextCountermeasure() / ChooseCountermeasure() switched to a different station -> allow & remember
             ctrl.UpdateSavedPlayerStationIndex(index);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Detects manual pilot firing of the F-4G chin jammer station so the WSO Wild Weasel EWO
+    /// yields smoothly for manual pilot jamming without fighting over targets.
+    /// </summary>
+    [HarmonyPatch(typeof(WeaponStation), nameof(WeaponStation.Fire))]
+    public static class F4WeaponStation_Fire_WsoWeaselPatch
+    {
+        [HarmonyPrefix]
+        public static void Prefix(WeaponStation __instance, Unit owner)
+        {
+            if (F4WsoTacticalController.s_InternalWsoWeaselFire)
+                return;
+
+            if (owner is Aircraft ac)
+            {
+                F4WsoTacticalController ctrl = F4WsoTacticalController.FindFor(ac);
+                if (ctrl != null && ctrl.IsWeaselJamStation(__instance))
+                {
+                    ctrl.NotifyPilotManualWeaselFire();
+                }
+            }
         }
     }
 }

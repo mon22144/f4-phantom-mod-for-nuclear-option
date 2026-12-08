@@ -240,12 +240,9 @@ namespace F4PhantomMod
             mat.mainTexture = f4J79ExhaustAlbedoTex;
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", f4J79ExhaustAlbedoTex);
             if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", f4J79ExhaustAlbedoTex);
-            if (mat.HasProperty("_BumpMap"))
-            {
-                mat.EnableKeyword("_NORMALMAP");
-                mat.SetTexture("_BumpMap", f4J79ExhaustNormalTex);
-                if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 1.35f);
-            }
+            // Nuclear Option strips (_NORMALMAP + _EMISSION) from URP/Lit; keep compiled (_EMISSION) variant
+            // so the J79 turbine interior and dynamic afterburner liner glow render on every GPU/API.
+            mat.DisableKeyword("_NORMALMAP");
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);

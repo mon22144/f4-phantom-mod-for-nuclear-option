@@ -1438,11 +1438,13 @@ namespace F4PhantomMod
                 for (int x = 0; x < W; x++)
                 {
                     float u = (float)x / (W - 1); // 0 = inner hub bore (center), 1 = outer rotor edge
-                    float edgeRamp = Mathf.InverseLerp(0.34f, 1.00f, u);
-                    float radialWeight = Mathf.Pow(edgeRamp, 2.2f) * vaneMod;
+                    // Keep the central axle hub dark (u < 0.14), then ramp smoothly across the entire
+                    // carbon/steel brake friction sweep so the whole glowing rotor ring reads clearly in daylight.
+                    float edgeRamp = Mathf.InverseLerp(0.14f, 0.92f, u);
+                    float radialWeight = Mathf.Pow(edgeRamp, 1.15f) * vaneMod;
                     float rCol = radialWeight;
-                    float gCol = radialWeight * Mathf.Lerp(0.16f, 0.96f, Mathf.Pow(edgeRamp, 1.35f));
-                    float bCol = radialWeight * Mathf.Lerp(0.02f, 0.52f, edgeRamp * edgeRamp);
+                    float gCol = radialWeight * Mathf.Lerp(0.28f, 1.00f, Mathf.Pow(edgeRamp, 1.10f));
+                    float bCol = radialWeight * Mathf.Lerp(0.05f, 0.60f, edgeRamp * edgeRamp);
                     px[y * W + x] = new Color32(
                         (byte)Mathf.Clamp(Mathf.RoundToInt(rCol * 255f), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(gCol * 255f), 0, 255),
@@ -1507,15 +1509,15 @@ namespace F4PhantomMod
                 CreateEffectMeshChild(wheelTr, layer, "F4Effect_BrakeHeatGlow_" + sideTag, glowMesh, GetOrCreateHeatGlowMat());
             }
 
-            // Place the bounce light near the lower rim/tire contact so ground reflections glow without hotspotting the center axle cap
+            // Place the bounce light centered near the brake stack so it illuminates the rim dish, strut & tarmac evenly
             float inSign = isRight ? -1f : 1f;
             var lightGo = new GameObject("F4Effect_BrakeHeatLight_" + sideTag) { layer = layer };
             lightGo.transform.SetParent(wheelTr, false);
-            lightGo.transform.localPosition = new Vector3(inSign * 0.06f, -0.26f, 0f);
+            lightGo.transform.localPosition = new Vector3(inSign * 0.04f, 0f, 0f);
             var lt = lightGo.AddComponent<Light>();
             lt.type = LightType.Point;
-            lt.color = new Color(1.00f, 0.30f, 0.05f, 1.0f);
-            lt.range = 2.0f;
+            lt.color = new Color(1.00f, 0.32f, 0.05f, 1.0f);
+            lt.range = 2.8f;
             lt.intensity = 0f;
             lt.shadows = LightShadows.None;
             lt.enabled = false;
@@ -1684,9 +1686,9 @@ namespace F4PhantomMod
                     Vector3 gHalo1R  = new Vector3(gxMax, c1 * grHalo, s1 * grHalo);
 
                     float wCenter = 0.00f;
-                    float wFadeLo = 0.02f * slotWave;
-                    float wRamp   = 0.24f * slotWave;
-                    float wEdgeIn = 0.78f * slotWave;
+                    float wFadeLo = 0.14f * slotWave;
+                    float wRamp   = 0.48f * slotWave;
+                    float wEdgeIn = 0.88f * slotWave;
                     float wOuter  = 1.00f * slotWave;
 
                     AddGlowQuad(gIn0L,   gFade0L, gFade1L, gIn1L,   -Vector3.right, wCenter, wFadeLo, wFadeLo, wCenter);
@@ -1818,9 +1820,9 @@ namespace F4PhantomMod
             float mach = speed / Mathf.Max(250f, speedOfSound);
             float throttle = (!aircraft.disabled && inputs != null && !isFuelStarved) ? Mathf.Clamp01(inputs.throttle) : 0f;
 
-            // 1. Variable Supersonic Inlet Ramps (0 deg subsonic -> 13.5 deg at Mach 2.15 + surge buzz on compressor stall)
+            // 1. Variable Supersonic Inlet Ramps (0 deg subsonic -> 14.5 deg at Mach 2.50 + surge buzz on compressor stall)
             buzzPhase += dt * 42f;
-            float baseRampDeg = Mathf.InverseLerp(0.84f, 2.15f, mach) * 13.5f;
+            float baseRampDeg = Mathf.InverseLerp(0.84f, 2.50f, mach) * 14.5f;
             float targetRampL = (aircraft.disabled) ? 0f : baseRampDeg + (isStalledL ? (1.2f + 0.9f * Mathf.Sin(buzzPhase)) : 0f);
             float targetRampR = (aircraft.disabled) ? 0f : baseRampDeg + (isStalledR ? (1.2f + 0.9f * Mathf.Cos(buzzPhase * 1.13f)) : 0f);
 
@@ -2453,9 +2455,10 @@ namespace F4PhantomMod
             typeof(LandingGear).GetField("brakeStrength", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
         private MeshRenderer discL, discR;
+        private Material discMatL, discMatR;
         private MeshRenderer glowL, glowR;
+        private Material glowMatL, glowMatR;
         private Light lightL, lightR;
-        private MaterialPropertyBlock propBlock;
 
         private float heatL, heatR;
         private float showcaseBlend;
@@ -2478,10 +2481,22 @@ namespace F4PhantomMod
             if (tr == null) return;
             switch (tr.name)
             {
-                case "F4Effect_WheelBrakeDisc_L": discL = tr.GetComponent<MeshRenderer>(); break;
-                case "F4Effect_WheelBrakeDisc_R": discR = tr.GetComponent<MeshRenderer>(); break;
-                case "F4Effect_BrakeHeatGlow_L":  glowL = tr.GetComponent<MeshRenderer>(); break;
-                case "F4Effect_BrakeHeatGlow_R":  glowR = tr.GetComponent<MeshRenderer>(); break;
+                case "F4Effect_WheelBrakeDisc_L":
+                    discL = tr.GetComponent<MeshRenderer>();
+                    if (discL != null) discMatL = discL.material;
+                    break;
+                case "F4Effect_WheelBrakeDisc_R":
+                    discR = tr.GetComponent<MeshRenderer>();
+                    if (discR != null) discMatR = discR.material;
+                    break;
+                case "F4Effect_BrakeHeatGlow_L":
+                    glowL = tr.GetComponent<MeshRenderer>();
+                    if (glowL != null) glowMatL = glowL.material;
+                    break;
+                case "F4Effect_BrakeHeatGlow_R":
+                    glowR = tr.GetComponent<MeshRenderer>();
+                    if (glowR != null) glowMatR = glowR.material;
+                    break;
                 case "F4Effect_BrakeHeatLight_L": lightL = tr.GetComponent<Light>(); break;
                 case "F4Effect_BrakeHeatLight_R": lightR = tr.GetComponent<Light>(); break;
             }
@@ -2498,7 +2513,6 @@ namespace F4PhantomMod
             float dt)
         {
             if (aircraft == null || dt <= 0f) return;
-            if (propBlock == null) propBlock = new MaterialPropertyBlock();
 
             bool brakeGlowEnabled = Plugin.EnableBrakeGlow == null || Plugin.EnableBrakeGlow.Value;
             if (!brakeGlowEnabled)
@@ -2506,8 +2520,8 @@ namespace F4PhantomMod
                 heatL = 0f;
                 heatR = 0f;
                 showcaseBlend = 0f;
-                ApplySideVisuals(discL, glowL, lightL, 0f, 0f, -1);
-                ApplySideVisuals(discR, glowR, lightR, 0f, 0f, +1);
+                ApplySideVisuals(discL, ref discMatL, glowL, ref glowMatL, lightL, 0f, 0f, -1);
+                ApplySideVisuals(discR, ref discMatR, glowR, ref glowMatR, lightR, 0f, 0f, +1);
                 return;
             }
 
@@ -2520,24 +2534,24 @@ namespace F4PhantomMod
                 heatR = 0f;
                 showcaseBlend = showcaseOn ? 1f : 0f;
                 bool hidden = gearFoldProgress >= 0.96f || aircraft.disabled;
-                ApplySideVisuals(discL, glowL, lightL, hidden ? 0f : showcaseBlend, 0f, -1);
-                ApplySideVisuals(discR, glowR, lightR, hidden ? 0f : showcaseBlend, 0f, +1);
+                ApplySideVisuals(discL, ref discMatL, glowL, ref glowMatL, lightL, hidden ? 0f : showcaseBlend, 0f, -1);
+                ApplySideVisuals(discR, ref discMatR, glowR, ref glowMatR, lightR, hidden ? 0f : showcaseBlend, 0f, +1);
                 return;
             }
 
             float airSpeed = Mathf.Max(0f, aircraft.speed);
             float rawInputBrake = inputs != null ? Mathf.Clamp01(inputs.brake) : 0f;
-            // Ignore small HOTAS/pedal axis noise below 12% deadzone
-            if (rawInputBrake < 0.12f) rawInputBrake = 0f;
+            // Ignore small HOTAS/pedal axis noise below 10% deadzone
+            if (rawInputBrake < 0.10f) rawInputBrake = 0f;
             float throttle = inputs != null ? Mathf.Clamp01(inputs.throttle) : 0f;
             float yaw = inputs != null ? Mathf.Clamp(inputs.yaw, -1f, 1f) : 0f;
 
             bool isRemote = aircraft.remoteSim;
             bool gearDown = gearFoldProgress < 0.08f && !aircraft.disabled;
             bool onGroundL = gearDown && lgMainL != null &&
-                (isRemote ? (aircraft.radarAlt < 2.2f && gearFoldProgress < 0.04f) : lgMainL.WeightOnWheel(0.01f));
+                (isRemote ? (aircraft.radarAlt < 2.2f && gearFoldProgress < 0.04f) : lgMainL.WeightOnWheel(0.002f));
             bool onGroundR = gearDown && lgMainR != null &&
-                (isRemote ? (aircraft.radarAlt < 2.2f && gearFoldProgress < 0.04f) : lgMainR.WeightOnWheel(0.01f));
+                (isRemote ? (aircraft.radarAlt < 2.2f && gearFoldProgress < 0.04f) : lgMainR.WeightOnWheel(0.002f));
 
             // Use LandingGear's true surface-relative speed (subtracts moving carrier deck velocity!)
             // and authoritative brakeStrength so parked jets on moving carriers NEVER cook their brakes.
@@ -2568,7 +2582,7 @@ namespace F4PhantomMod
                 float spinMax = Mathf.Max(relSpdL, relSpdR);
                 if (spinMax > 30f)
                 {
-                    float snubPulse = Mathf.Clamp01((spinMax - 30f) / 60f) * 0.08f;
+                    float snubPulse = Mathf.Clamp01((spinMax - 30f) / 55f) * 0.14f;
                     heatL = Mathf.Clamp01(heatL + snubPulse);
                     heatR = Mathf.Clamp01(heatR + snubPulse);
                 }
@@ -2582,8 +2596,8 @@ namespace F4PhantomMod
 
             // Hide thermal bloom & lights completely if gear is fully tucked inside wing bays
             bool gearHidden = gearFoldProgress >= 0.96f;
-            ApplySideVisuals(discL, glowL, lightL, gearHidden ? 0f : dispL, relSpdL, -1);
-            ApplySideVisuals(discR, glowR, lightR, gearHidden ? 0f : dispR, relSpdR, +1);
+            ApplySideVisuals(discL, ref discMatL, glowL, ref glowMatL, lightL, gearHidden ? 0f : dispL, relSpdL, -1);
+            ApplySideVisuals(discR, ref discMatR, glowR, ref glowMatR, lightR, gearHidden ? 0f : dispR, relSpdR, +1);
         }
 
         private static void UpdateSideHeat(
@@ -2616,20 +2630,20 @@ namespace F4PhantomMod
             smoothDecel = Mathf.Lerp(smoothDecel, Mathf.Min(rawDecel, 35f), Mathf.Clamp01(dt * 6f));
             prevWheelSpd = absSpd;
 
-            // Touchdown spin-up pulse only on actual high-speed landing contact (surface-relative speed!)
+            // Mild touchdown spin-up pre-warm on high-speed landing contact (does not glow without actual braking)
             if (onGround && !prevOnGround && absSpd > 42f)
             {
-                heat = Mathf.Clamp01(heat + Mathf.Clamp01((absSpd - 42f) / 48f) * 0.08f);
+                heat = Mathf.Clamp01(heat + Mathf.Clamp01((absSpd - 42f) / 48f) * 0.06f);
             }
             prevOnGround = onGround;
 
-            if (onGround && absSpd > 12f)
+            if (onGround && absSpd > 14f)
             {
-                // Require genuine braking input/force; ignore idle parking brake at low speeds
-                float baseBrake = Mathf.Max(rawInputBrake, lgBrakeStrength > 0.25f ? lgBrakeStrength : 0f);
+                // Require genuine braking input/force; ignore taxi / low-speed braking (<= 14 m/s)
+                float baseBrake = Mathf.Max(rawInputBrake, lgBrakeStrength > 0.22f ? lgBrakeStrength : 0f);
 
-                // Heavy landing rollout braking assist only when truly decelerating hard at high speed
-                if (absSpd > 22f && throttle < 0.12f && smoothDecel > 5.0f && lgBrakeStrength > 0.20f)
+                // Heavy landing rollout braking assist only during hard high-speed deceleration
+                if (absSpd > 26f && throttle < 0.12f && smoothDecel > 5.0f && (rawInputBrake > 0.15f || lgBrakeStrength > 0.20f))
                 {
                     float rolloutBrake = Mathf.InverseLerp(5.0f, 14.0f, smoothDecel) * 0.72f;
                     baseBrake = Mathf.Max(baseBrake, rolloutBrake);
@@ -2637,83 +2651,118 @@ namespace F4PhantomMod
 
                 // Differential pedal braking contribution
                 float diffMult = 1f + (sideSign < 0 ? -yaw : yaw) * 0.35f;
-                float effBrake = Mathf.Clamp01(baseBrake * Mathf.Clamp(diffMult, 0.45f, 1.35f));
+                float effBrake = Mathf.Clamp01(baseBrake * Mathf.Clamp(diffMult, 0.50f, 1.35f));
 
-                // Kinetic friction energy scales strongly with rolling speed (no glow from slow taxi or stationary hold)
+                // Progressive kinetic friction heating: light taps & taxiing stay dark (< 0.22),
+                // sustained heavy landing rollout builds cherry-red -> orange-hot over ~3-5s.
                 if (effBrake > 0.12f)
                 {
-                    float spdFrac = Mathf.Clamp01((absSpd - 12f) / 56f);
-                    float kineticHeat = effBrake * spdFrac * (0.35f + 0.65f * spdFrac) * 0.50f;
+                    float spdFrac = Mathf.Clamp01((absSpd - 14f) / 68f);
+                    float kineticHeat = effBrake * spdFrac * (0.28f + 0.72f * spdFrac) * 0.48f;
                     heat = Mathf.Clamp01(heat + kineticHeat * dt);
                 }
             }
 
-            // Continuous convective airflow cooling (faster when rolling/flying in open air)
-            float coolRate = (gearFoldProgress > 0.75f)
-                ? 0.022f
-                : (0.028f + Mathf.Clamp01(airSpeed / 95f) * 0.085f);
-            heat = Mathf.MoveTowards(heat, 0f, coolRate * dt);
+            // Natural radiative (T^4-like) + convective cooling: fades visibly from bright orange to dark in ~6-10s once stopped
+            float radiativeCool = 0.095f * heat * heat;
+            float convectiveCool = (gearFoldProgress > 0.75f)
+                ? 0.032f
+                : (0.048f + Mathf.Clamp01(airSpeed / 80f) * 0.145f);
+            heat = Mathf.MoveTowards(heat, 0f, (convectiveCool + radiativeCool) * dt);
         }
 
-        private void ApplySideVisuals(MeshRenderer discMr, MeshRenderer glowMr, Light glowLight, float heat, float wheelSpeed, int sideSign)
+        private void ApplySideVisuals(MeshRenderer discMr, ref Material discMat, MeshRenderer glowMr, ref Material glowMat, Light glowLight, float heat, float wheelSpeed, int sideSign)
         {
-            bool visible = heat > 0.04f && discMr != null && discMr.gameObject.activeInHierarchy;
+            const float GlowStart = 0.22f;
+            const float BloomStart = 0.28f;
+            const float LightStart = 0.30f;
+
+            bool visible = heat > GlowStart && discMr != null && discMr.gameObject.activeInHierarchy;
 
             if (discMr != null)
             {
+                if (discMat == null) discMat = discMr.material;
+
                 Color emitCol = Color.black;
+                Color baseCol = new Color(0.20f, 0.21f, 0.23f, 1f);
                 if (visible)
                 {
-                    float t = Mathf.InverseLerp(0.04f, 1.0f, heat);
-                    float tPow = t * t;
-                    Color cherry = new Color(0.58f, 0.045f, 0.006f, 1f);
-                    Color orangeHot = new Color(2.15f, 0.56f, 0.09f, 1f);
-                    emitCol = Color.Lerp(cherry * t, orangeHot, tPow);
-                    if (wheelSpeed > 12f)
+                    float t = Mathf.InverseLerp(GlowStart, 1.0f, heat);
+                    float tHot = Mathf.Pow(t, 1.55f);
+
+                    // Smooth fade-in from dark steel -> deep cherry red -> vivid glowing red-orange -> white-hot RTO orange-yellow
+                    Color cherry = new Color(1.45f, 0.11f, 0.012f, 1f);
+                    Color redOrange = new Color(3.60f, 0.68f, 0.065f, 1f);
+                    Color orangeYellow = new Color(6.40f, 2.05f, 0.34f, 1f);
+
+                    if (t < 0.22f)
+                        emitCol = Color.Lerp(Color.black, cherry, t / 0.22f);
+                    else if (t < 0.58f)
+                        emitCol = Color.Lerp(cherry, redOrange, (t - 0.22f) / 0.36f);
+                    else
+                        emitCol = Color.Lerp(redOrange, orangeYellow, (t - 0.58f) / 0.42f);
+
+                    if (wheelSpeed > 10f)
                     {
                         float shimmer = 0.94f + 0.06f * Mathf.Sin(flickerPhase + sideSign * 1.1f);
                         emitCol *= shimmer;
                     }
                     emitCol.a = 1f;
+                    baseCol = Color.Lerp(baseCol, new Color(0.75f, 0.16f, 0.04f, 1f), tHot * 0.85f);
                 }
-                propBlock.Clear();
-                propBlock.SetColor("_EmissionColor", emitCol);
-                discMr.SetPropertyBlock(propBlock);
+
+                if (discMat != null)
+                {
+                    if (discMat.HasProperty("_EmissionColor"))
+                    {
+                        if (visible) discMat.EnableKeyword("_EMISSION");
+                        discMat.SetColor("_EmissionColor", emitCol);
+                    }
+                    if (discMat.HasProperty("_BaseColor")) discMat.SetColor("_BaseColor", baseCol);
+                    if (discMat.HasProperty("_Color")) discMat.SetColor("_Color", baseCol);
+                }
             }
 
             if (glowMr != null)
             {
-                bool showBloom = visible && heat > 0.10f;
+                bool showBloom = visible && heat > BloomStart;
                 if (glowMr.enabled != showBloom) glowMr.enabled = showBloom;
                 if (showBloom)
                 {
-                    float g = Mathf.InverseLerp(0.10f, 1.0f, heat);
-                    float gSq = g * g;
+                    float g = Mathf.InverseLerp(BloomStart, 1.0f, heat);
+                    float gCurve = Mathf.Pow(g, 0.95f);
                     Color bloomCol = Color.Lerp(
-                        new Color(0.58f, 0.05f, 0.008f, 0f),
-                        new Color(1.00f, 0.46f, 0.09f, 0.72f),
-                        gSq);
-                    float intensity = gSq * (0.94f + 0.06f * Mathf.Cos(flickerPhase * 1.15f + sideSign));
-                    bloomCol.r *= intensity;
-                    bloomCol.g *= intensity;
-                    bloomCol.b *= intensity;
-                    bloomCol.a = gSq * 0.72f;
+                        new Color(0.95f, 0.10f, 0.01f, 1f),
+                        new Color(2.40f, 0.82f, 0.16f, 1f),
+                        g * g);
+                    float shimmer = 0.94f + 0.06f * Mathf.Cos(flickerPhase * 1.15f + sideSign);
+                    float hdrGain = Mathf.Lerp(0.45f, 1.85f, gCurve) * shimmer;
+                    bloomCol.r *= hdrGain;
+                    bloomCol.g *= hdrGain;
+                    bloomCol.b *= hdrGain;
+                    bloomCol.a = Mathf.Clamp01(0.85f * gCurve);
 
-                    propBlock.Clear();
-                    propBlock.SetColor("_BaseColor", bloomCol);
-                    propBlock.SetColor("_Color", bloomCol);
-                    glowMr.SetPropertyBlock(propBlock);
+                    if (glowMat == null) glowMat = glowMr.material;
+                    if (glowMat != null)
+                    {
+                        if (glowMat.HasProperty("_BaseColor")) glowMat.SetColor("_BaseColor", bloomCol);
+                        if (glowMat.HasProperty("_Color")) glowMat.SetColor("_Color", bloomCol);
+                    }
                 }
             }
 
             if (glowLight != null)
             {
-                bool showLight = visible && heat > 0.25f;
+                bool showLight = visible && heat > LightStart;
                 if (glowLight.enabled != showLight) glowLight.enabled = showLight;
                 if (showLight)
                 {
-                    float lt = Mathf.InverseLerp(0.25f, 1.0f, heat);
-                    glowLight.intensity = lt * lt * 1.15f;
+                    float lt = Mathf.InverseLerp(LightStart, 1.0f, heat);
+                    glowLight.color = Color.Lerp(
+                        new Color(1.00f, 0.18f, 0.02f, 1f),
+                        new Color(1.00f, 0.48f, 0.12f, 1f),
+                        lt);
+                    glowLight.intensity = Mathf.Pow(lt, 1.35f) * 2.4f;
                 }
                 else
                 {

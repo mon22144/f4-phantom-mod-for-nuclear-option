@@ -23,6 +23,13 @@ namespace F4PhantomMod
         Advanced = 1
     }
 
+    public enum F4ThirdPartyWeaponMode
+    {
+        Filtered = 0,
+        VanillaOnly = 1,
+        Unrestricted = 2
+    }
+
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency("com.nikkorap.blueprinter", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.user.agm12mclos", BepInDependency.DependencyFlags.SoftDependency)]
@@ -36,7 +43,7 @@ namespace F4PhantomMod
 
         // Hardcoded authentic aerodynamic & weapon constants (removed from BepInEx config UI)
         public const float EngineThrustPerJ79 = 79600f;
-        public const float MaxSpeedMach22 = 755f;
+        public const float MaxSpeedMach25 = 850f;
         public const float GLimit = 7.5f;
         public const float FBWRollRate = 4.6f;
         public const float InducedDragMultiplier = 2.65f;
@@ -57,6 +64,7 @@ namespace F4PhantomMod
         public static ConfigEntry<KeyCode> BoardingLadderKey;
         public static ConfigEntry<KeyCode> FuelDumpKey;
         public static ConfigEntry<bool> ShowPaveSpikeLaserBeam;
+        public static ConfigEntry<F4ThirdPartyWeaponMode> ModdedWeaponCompatibility;
         public static ConfigEntry<KeyCode> DamageShowcaseKey;
         public static ConfigEntry<KeyCode> KillMarkShowcaseKey;
         public static ConfigEntry<bool> EnableKillMarkShowcase;
@@ -85,6 +93,8 @@ namespace F4PhantomMod
         public static ConfigEntry<KeyCode> WsoEjectKey;
         public static ConfigEntry<bool> EnableWsoAutoDefense;
         public static ConfigEntry<KeyCode> WsoAutoDefenseKey;
+        public static ConfigEntry<bool> EnableWsoWeaselJammer;
+        public static ConfigEntry<KeyCode> WsoWeaselJammerKey;
         public static ConfigEntry<bool> EnableWsoAutoPickle;
         public static ConfigEntry<KeyCode> WsoAutoPickleKey;
         public static ConfigEntry<bool> ShowWsoTacticalHud;
@@ -189,6 +199,22 @@ namespace F4PhantomMod
                 "ShowPaveSpikeLaserBeam",
                 true,
                 "Renders a subtle atmospheric emerald-green laser designator beam from the AN/ASQ-153 Pave Spike pod aperture while actively lasing a target.");
+
+            ModdedWeaponCompatibility = Config.Bind(
+                "Weapons & Loadouts",
+                "ModdedWeaponCompatibility",
+                F4ThirdPartyWeaponMode.Filtered,
+                "Controls third-party mod weapons on F-4E pylons: Filtered = vanilla + realistic fighter-sized modded stores only (blocks ground/ship/TBM/bomber/oversized/overweight mounts), VanillaOnly = strictly vanilla Nuclear Option weapons + F-4E built-in stores (M61A1, Pave Spike, MER-6), Unrestricted = allow all external modded mounts. Can be changed live in-game.");
+
+            ModdedWeaponCompatibility.SettingChanged += (_, __) =>
+            {
+                try
+                {
+                    if (Encyclopedia.i != null && F4Loader.F4Definition != null)
+                        F4Loader.SyncThirdPartyWeapons(Encyclopedia.i);
+                }
+                catch { }
+            };
 
             EnableCockpitMirrors = Config.Bind(
                 "Visuals & Audio",
@@ -379,6 +405,18 @@ namespace F4PhantomMod
                 "WsoAutoDefenseKey",
                 KeyCode.Backslash,
                 "Keybind to cycle WSO Smart Defensive Officer mode (AUTO FLR+ECM -> FLARES ONLY -> ECM ONLY -> OFF).");
+
+            EnableWsoWeaselJammer = Config.Bind(
+                "WSO Tactical Systems",
+                "EnableWsoWeaselJammer",
+                true,
+                "Allows the rear WSO (Wild Weasel Bear) to actively operate the F-4G AN/APR-38 nose-chin offensive jammer against locked targets and hostile SAM/ship/fighter radars while you fly and employ ARAD-116 or bombs (goes offline if WSO ejects or is KIA).");
+
+            WsoWeaselJammerKey = Config.Bind(
+                "WSO Tactical Systems",
+                "WsoWeaselJammerKey",
+                KeyCode.Semicolon,
+                "Keybind to cycle WSO F-4G Wild Weasel offensive jammer mode (AUTO -> SAM ONLY -> LOCK ONLY -> OFF/MANUAL).");
 
             EnableWsoAutoPickle = Config.Bind(
                 "WSO Tactical Systems",
@@ -1096,8 +1134,8 @@ namespace F4PhantomMod
             def.visibleRange = 12000f;
             def.value = Plugin.F4AircraftCost;
             def.mass = 13000f; // 13.0 tons empty weight
-            def.armorTier = 1.5f;
-            def.damageTolerance = 1.25f;
+            def.armorTier = 2.0f;
+            def.damageTolerance = 1.60f;
             def.dontAutomaticallyAddToEncyclopedia = false;
             def.unitPrefab = prefab;
 
@@ -1117,7 +1155,7 @@ namespace F4PhantomMod
             {
                 emptyWeight = 13000f, // 13.0 tons
                 maxWeight = 28000f,   // 28.0 tons max takeoff weight
-                maxSpeed = Mathf.Round(Plugin.MaxSpeedMach22 * 3.6f), // 2718 km/h (Mach 2.23)
+                maxSpeed = Mathf.Round(Plugin.MaxSpeedMach25 * 3.6f), // 3060 km/h (Mach 2.50)
                 stallSpeed = Mathf.Round(88f * 3.6f),                       // 317 km/h (was 274 km/h) - authentic Cold War high wing-loading stall
                 maneuverability = Plugin.GLimit                             // 7.5g
             };
@@ -1127,9 +1165,9 @@ namespace F4PhantomMod
             f4Params.aircraftName = F4Details.UnitName;
             f4Params.rankRequired = Plugin.F4RankRequired;
             f4Params.aircraftGLimit = 9.0f;
-            f4Params.maxSpeed = Plugin.MaxSpeedMach22;
+            f4Params.maxSpeed = Plugin.MaxSpeedMach25;
             f4Params.takeoffSpeed = 70f;          // 252 km/h rotation speed for smooth AI & player liftoff
-            f4Params.takeoffDistance = 1100f;     // Require real fighter runways for land ops (carriers still qualify via TailHook + Arrestor)
+            f4Params.takeoffDistance = 500f;      // Match Brawler (500m) so highway/island strips (e.g. Dustbowl 834-889m) get landing clearance, runway borders & glideslope HUD (carriers also qualify via TailHook + Arrestor)
             f4Params.verticalLanding = false;
             f4Params.turningRadius = 1550f;       // Balanced interceptor turning & pattern join radius
             f4Params.cornerSpeed = 175f;          // 175 m/s (~630 km/h) gives AutopilotPlane strong turn & climb authority
@@ -3815,8 +3853,11 @@ namespace F4PhantomMod
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.04f);
             if (mat.HasProperty("_SpecularHighlights")) mat.SetFloat("_SpecularHighlights", 0f);
             if (mat.HasProperty("_EnvironmentReflections")) mat.SetFloat("_EnvironmentReflections", 0f);
+            // Nuclear Option ships the exact compiled (_EMISSION + _SPECULARHIGHLIGHTS_OFF) URP/Lit variant;
+            // avoid _ENVIRONMENTREFLECTIONS_OFF here because (_EMISSION + _SPECULARHIGHLIGHTS_OFF + _ENVIRONMENTREFLECTIONS_OFF)
+            // only exists with _SURFACE_TYPE_TRANSPARENT in resources.assets.
             mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
-            mat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
 
             if (tex != null)
             {
@@ -4757,12 +4798,17 @@ namespace F4PhantomMod
                 if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
                 if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
             }
+            // Nuclear Option strips the (_NORMALMAP + _EMISSION) keyword combo from Universal Render Pipeline/Lit.
+            // Never enable both simultaneously on URP/Lit (otherwise Vulkan/DX12/strict drivers drop the Forward pass
+            // and render the mesh 100% invisible!). When emissive=true, prefer the compiled (_EMISSION) variant.
+            bool isUrpLit = shader != null && string.Equals(shader.name, "Universal Render Pipeline/Lit", StringComparison.Ordinal);
             if (normalMap != null)
             {
                 if (m.HasProperty("_BumpMap"))
                 {
-                    m.EnableKeyword("_NORMALMAP");
                     m.SetTexture("_BumpMap", normalMap);
+                    if (!(isUrpLit && emissive))
+                        m.EnableKeyword("_NORMALMAP");
                 }
                 if (m.HasProperty("_BumpScale"))
                 {
@@ -4840,11 +4886,12 @@ namespace F4PhantomMod
                 void EnablePanelBacklight(Material m, Texture2D map)
                 {
                     if (m == null) return;
+                    // Nuclear Option strips (_NORMALMAP + _EMISSION) from URP/Lit; keep _EMISSION off during
+                    // daytime so panels render with the compiled (_NORMALMAP) variant, and swap cleanly to the
+                    // compiled (_EMISSION) variant at dusk/night in F4CockpitGaugesController.
+                    m.DisableKeyword("_EMISSION");
                     if (m.HasProperty("_EmissionColor"))
-                    {
-                        m.EnableKeyword("_EMISSION");
                         m.SetColor("_EmissionColor", Color.black);
-                    }
                     if (map != null && m.HasProperty("_EmissionMap"))
                         m.SetTexture("_EmissionMap", map);
                 }
@@ -4969,17 +5016,23 @@ namespace F4PhantomMod
                 }
 
                 CreateWarningAnnunciatorTextures(out Texture2D texWarnOff, out Texture2D texWarnEmit, out Texture2D nrmWarn);
-                F4CockpitWarnOffMat      = MakeCockpitMat("F4E_Cockpit_Warn_Off",      Color.white,                     0.18f, 0.02f, texWarnOff, false, nrmWarn);
-                F4CockpitWarnAmberLitMat = MakeCockpitMat("F4E_Cockpit_Warn_AmberLit", new Color(0.85f, 0.85f, 0.85f),  0.18f, 0.02f, texWarnOff, true,  nrmWarn);
-                F4CockpitWarnRedLitMat   = MakeCockpitMat("F4E_Cockpit_Warn_RedLit",   new Color(0.85f, 0.85f, 0.85f),  0.18f, 0.02f, texWarnOff, true,  nrmWarn);
+                F4CockpitWarnOffMat      = MakeCockpitMat("F4E_Cockpit_Warn_Off",      Color.white,                     0.12f, 0.0f, texWarnOff, false, nrmWarn);
+                F4CockpitWarnAmberLitMat = MakeCockpitMat("F4E_Cockpit_Warn_AmberLit", new Color(0.85f, 0.85f, 0.85f),  0.12f, 0.0f, texWarnOff, true,  null);
+                F4CockpitWarnRedLitMat   = MakeCockpitMat("F4E_Cockpit_Warn_RedLit",   new Color(0.85f, 0.85f, 0.85f),  0.12f, 0.0f, texWarnOff, true,  null);
                 void ConfigWarnLensMat(Material m, Color? emitCol)
                 {
                     if (m == null) return;
                     if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 0.55f);
                     if (m.HasProperty("_EnvironmentReflections")) m.SetFloat("_EnvironmentReflections", 0f);
-                    m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                    // Avoid stripped (_NORMALMAP + _ENVIRONMENTREFLECTIONS_OFF) and (_NORMALMAP + _EMISSION) variants:
+                    // Off lens uses compiled (_NORMALMAP); lit lenses use compiled (_EMISSION + _SPECULARHIGHLIGHTS_OFF).
+                    m.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
                     if (emitCol.HasValue)
                     {
+                        m.DisableKeyword("_NORMALMAP");
+                        if (m.HasProperty("_SpecularHighlights")) m.SetFloat("_SpecularHighlights", 0f);
+                        m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        m.EnableKeyword("_EMISSION");
                         if (m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", texWarnEmit);
                         if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emitCol.Value);
                     }
@@ -7739,7 +7792,7 @@ namespace F4PhantomMod
             float totalTargetPerEngine = Plugin.EngineThrustPerJ79;
             float dryThrustPerEngine = totalTargetPerEngine * 0.66f;
             float abThrustPerEngine  = totalTargetPerEngine * 0.34f;
-            float maxSpd = Plugin.MaxSpeedMach22;
+            float maxSpd = Plugin.MaxSpeedMach25;
 
             foreach (var tj in turbojets)
             {
@@ -8013,16 +8066,16 @@ namespace F4PhantomMod
                 // F-4E parasite and profile drag (Lead Sled aerodynamics):
                 ap.dragArea *= 1.10f;
 
-                // Calibrate structural PartJoints & movingJoints to vanilla KR-67 tolerances (~1.25x margin for heavy external loads):
-                // Keeps high-G maneuvers solid while allowing warhead shockwaves, critical structural damage, and crashes to shatter the airframe like vanilla jets.
+                // Calibrate structural PartJoints & movingJoints for rugged all-metal F-4 Phantom II airframe (~1.55x margin):
+                // Keeps wings & tail solid through proximity shockwaves and battle-damaged escapes while direct hits and crashes still shatter cleanly.
                 if (ap.Joints != null)
                 {
                     for (int j = 0; j < ap.Joints.Length; j++)
                     {
                         if (ap.Joints[j] != null)
                         {
-                            ap.Joints[j].breakForce *= 1.25f;
-                            ap.Joints[j].breakTorque *= 1.25f;
+                            ap.Joints[j].breakForce *= 1.55f;
+                            ap.Joints[j].breakTorque *= 1.55f;
                         }
                     }
                 }
@@ -8038,8 +8091,8 @@ namespace F4PhantomMod
                             var tMj = Traverse.Create(mj);
                             float bf = tMj.Field("breakForce").GetValue<float>();
                             float bt = tMj.Field("breakTorque").GetValue<float>();
-                            if (bf > 0f && !float.IsInfinity(bf)) tMj.Field("breakForce").SetValue(bf * 1.25f);
-                            if (bt > 0f && !float.IsInfinity(bt)) tMj.Field("breakTorque").SetValue(bt * 1.25f);
+                            if (bf > 0f && !float.IsInfinity(bf)) tMj.Field("breakForce").SetValue(bf * 1.55f);
+                            if (bt > 0f && !float.IsInfinity(bt)) tMj.Field("breakTorque").SetValue(bt * 1.55f);
                         }
                     }
                 }
@@ -8048,19 +8101,97 @@ namespace F4PhantomMod
                 // while high wing loading naturally stalls when turning hard below corner speed.
             }
 
+            int armoredPartCount = 0;
             foreach (var up in prefab.GetComponentsInChildren<UnitPart>(true))
             {
                 if (up == null) continue;
                 Vector3 pos = prefab.transform.InverseTransformPoint(up.transform.position);
+                var tUp = Traverse.Create(up);
+
                 // Slight forward weighting for AN/APQ-120 radar and M61A1 Vulcan cannon
                 if (pos.z > 0.6f)
                 {
                     up.mass *= 1.10f;
-                    var tUp = Traverse.Create(up);
                     float bMass = tUp.Field("baseMass").GetValue<float>();
                     if (bMass > 0f) tUp.Field("baseMass").SetValue(bMass * 1.10f);
                 }
+
+                // Rugged Cold War titanium/steel F-4 Phantom II airframe survivability:
+                // Allocates fresh ArmorProperties & ImpactDamage per part (never mutates donor KR-67).
+                string pName = up.name ?? "";
+                bool isCoreSpine = Mathf.Abs(pos.x) < 1.55f ||
+                    pName.IndexOf("fuselage", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    pName.IndexOf("cockpit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    pName.IndexOf("nose", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    pName.IndexOf("engine", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    pName.IndexOf("intake", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                var oldArmor = tUp.Field("armorProperties").GetValue<ArmorProperties>();
+                if (oldArmor != null)
+                {
+                    var newArmor = new ArmorProperties
+                    {
+                        pierceArmor = oldArmor.pierceArmor * 1.35f + (isCoreSpine ? 2.5f : 1.0f),
+                        blastArmor = oldArmor.blastArmor * 1.35f + (isCoreSpine ? 3.5f : 1.5f),
+                        fireArmor = oldArmor.fireArmor * 1.40f + (isCoreSpine ? 2.0f : 1.0f),
+                        pierceTolerance = Mathf.Max(0.25f, oldArmor.pierceTolerance) * (isCoreSpine ? 1.55f : 1.40f),
+                        blastTolerance = Mathf.Max(0.25f, oldArmor.blastTolerance) * (isCoreSpine ? 1.60f : 1.42f),
+                        fireTolerance = Mathf.Max(0.25f, oldArmor.fireTolerance) * (isCoreSpine ? 1.55f : 1.40f),
+                        overpressureLimit = oldArmor.overpressureLimit > 0f ? oldArmor.overpressureLimit * 1.40f : 0f
+                    };
+                    tUp.Field("armorProperties").SetValue(newArmor);
+                    armoredPartCount++;
+                }
+
+                float structThresh = tUp.Field("structuralThreshold").GetValue<float>();
+                if (structThresh > 5f)
+                {
+                    tUp.Field("structuralThreshold").SetValue(structThresh * 0.82f);
+                }
+
+                var oldImpact = tUp.Field("impactDamage").GetValue<ImpactDamage>();
+                if (oldImpact != null)
+                {
+                    tUp.Field("impactDamage").SetValue(new ImpactDamage
+                    {
+                        threshold = oldImpact.threshold * 1.25f,
+                        multiplier = oldImpact.multiplier * 0.82f
+                    });
+                }
             }
+
+            // Self-sealing combat fuel tanks (harder to puncture & ignite from glancing shrapnel)
+            var fuelTanks = prefab.GetComponentsInChildren<FuelTank>(true);
+            for (int f = 0; f < fuelTanks.Length; f++)
+            {
+                var ft = fuelTanks[f];
+                if (ft == null) continue;
+                var tFt = Traverse.Create(ft);
+                float leakT = tFt.Field("leakThreshold").GetValue<float>();
+                if (leakT > 0f) tFt.Field("leakThreshold").SetValue(leakT * 0.80f);
+                float leakPer = tFt.Field("leakPerHP").GetValue<float>();
+                if (leakPer > 0f) tFt.Field("leakPerHP").SetValue(leakPer * 0.75f);
+                float igPMin = tFt.Field("ignitionPierceMin").GetValue<float>();
+                if (igPMin > 0f) tFt.Field("ignitionPierceMin").SetValue(igPMin * 1.35f);
+                float igPMax = tFt.Field("ignitionPierceMax").GetValue<float>();
+                if (igPMax > 0f) tFt.Field("ignitionPierceMax").SetValue(igPMax * 1.25f);
+                float igBMin = tFt.Field("ignitionBlastMin").GetValue<float>();
+                if (igBMin > 0f) tFt.Field("ignitionBlastMin").SetValue(igBMin * 1.35f);
+                float igBMax = tFt.Field("ignitionBlastMax").GetValue<float>();
+                if (igBMax > 0f) tFt.Field("ignitionBlastMax").SetValue(igBMax * 1.25f);
+            }
+
+            // Rugged J79 turbojet engine damage tolerance (keeps full thrust deeper into battle damage)
+            for (int i = 0; i < turbojets.Length; i++)
+            {
+                var tj = turbojets[i];
+                if (tj == null) continue;
+                var tTj = Traverse.Create(tj);
+                float dmgT = tTj.Field("damageThreshold").GetValue<float>();
+                if (dmgT > 5f) tTj.Field("damageThreshold").SetValue(dmgT * 0.80f);
+            }
+
+            Plugin.Log.LogInfo($"[F4E Durability] Hardened F-4E airframe: {armoredPartCount} armored UnitParts, {fuelTanks.Length} self-sealing FuelTanks, {turbojets.Length} rugged J79 Turbojets.");
 
             // Authentic F-4E empty weight calibration:
             // Target empty dry weight is exactly 13,000 kg (13.0 tons) as requested.
@@ -8349,12 +8480,296 @@ namespace F4PhantomMod
             return mesh;
         }
 
+        private static readonly HashSet<WeaponMount> VanillaWeaponMounts = new HashSet<WeaponMount>();
+        private static bool VanillaMountsSnapshotted = false;
+        private static readonly HashSet<WeaponMount> FighterExternalMounts = new HashSet<WeaponMount>();
+        private static readonly HashSet<WeaponMount> GroundOrShipMounts = new HashSet<WeaponMount>();
+        private static readonly HashSet<WeaponMount> HeavyAirOnlyMounts = new HashSet<WeaponMount>();
+        private static readonly Dictionary<WeaponMount, Vector3> CachedMountSortedExtents = new Dictionary<WeaponMount, Vector3>();
+        private static readonly FieldInfo WeaponMountDisabledField = AccessTools.Field(typeof(WeaponMount), "disabled");
+        private static readonly FieldInfo WeaponMountEventField = AccessTools.Field(typeof(WeaponMount), "isEventContent");
+
+        private static bool IsMountDisabledOrEvent(WeaponMount m)
+        {
+            if (m == null) return true;
+            try
+            {
+                if (WeaponMountDisabledField != null && (bool)WeaponMountDisabledField.GetValue(m)) return true;
+                if (WeaponMountEventField != null && (bool)WeaponMountEventField.GetValue(m)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        private static void SnapshotVanillaMountsOnce(Encyclopedia enc)
+        {
+            if (VanillaMountsSnapshotted || enc == null || enc.weaponMounts == null || enc.weaponMounts.Count == 0)
+                return;
+            VanillaMountsSnapshotted = true;
+            foreach (var m in enc.weaponMounts)
+            {
+                if (m != null) VanillaWeaponMounts.Add(m);
+            }
+            // Include vanilla mounts stored on aircraft prefabs (e.g. AGR-24 Kingpin Rocket2_4Pod / Rocket2_4Podx3)
+            // that may not be listed directly in Encyclopedia.weaponMounts when the snapshot runs before third-party mods load.
+            try
+            {
+                foreach (var m in Resources.FindObjectsOfTypeAll<WeaponMount>())
+                {
+                    if (m != null) VanillaWeaponMounts.Add(m);
+                }
+            }
+            catch { }
+        }
+
+        private static bool IsBuiltInOrVanillaMount(WeaponMount m)
+        {
+            if (m == null) return false;
+            if (VanillaWeaponMounts.Contains(m)) return true;
+            if (CreatedMerMounts != null && CreatedMerMounts.Values.Contains(m)) return true;
+            if (IsPaveSpikeMount(m)) return true;
+            if (IsF4GChinJammerMount(m)) return true;
+            if (!string.IsNullOrEmpty(m.jsonKey) && F4KnownBuiltinMountKeys.Contains(m.jsonKey)) return true;
+            if (!string.IsNullOrEmpty(m.name) && F4KnownBuiltinMountKeys.Contains(m.name)) return true;
+            return false;
+        }
+
+        private static void RefreshMountOwnershipIndex(Encyclopedia enc)
+        {
+            FighterExternalMounts.Clear();
+            GroundOrShipMounts.Clear();
+            HeavyAirOnlyMounts.Clear();
+            if (enc == null) return;
+
+            void RecordUnitMounts(UnitDefinition def, bool isFighterAircraft, bool isGroundOrShip)
+            {
+                if (def == null || def.unitPrefab == null) return;
+                if (F4Definition != null && def == F4Definition) return;
+
+                var wm = def.unitPrefab.GetComponentInChildren<WeaponManager>(true);
+                if (wm == null || wm.hardpointSets == null) return;
+
+                for (int s = 0; s < wm.hardpointSets.Length; s++)
+                {
+                    var hs = wm.hardpointSets[s];
+                    if (hs == null) continue;
+                    string hsName = hs.name ?? "";
+                    bool isBayOrInternalSet =
+                        hsName.IndexOf("bay", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        hsName.IndexOf("internal", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        hsName.IndexOf("rotary", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        hsName.IndexOf("turret", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                    void ClassifyOpt(WeaponMount opt)
+                    {
+                        if (opt == null) return;
+                        if (isGroundOrShip)
+                        {
+                            GroundOrShipMounts.Add(opt);
+                        }
+                        else if (isFighterAircraft && !isBayOrInternalSet && !opt.missileBay && !opt.turret && !opt.Cargo && !opt.Troops)
+                        {
+                            FighterExternalMounts.Add(opt);
+                        }
+                        else
+                        {
+                            HeavyAirOnlyMounts.Add(opt);
+                        }
+                    }
+
+                    ClassifyOpt(hs.weaponMount);
+                    if (hs.weaponOptions != null)
+                    {
+                        for (int i = 0; i < hs.weaponOptions.Count; i++)
+                            ClassifyOpt(hs.weaponOptions[i]);
+                    }
+                }
+            }
+
+            if (enc.aircraft != null)
+            {
+                foreach (var acDef in enc.aircraft)
+                {
+                    if (acDef == null || (F4Definition != null && acDef == F4Definition)) continue;
+                    float maxSpd = acDef.aircraftParameters != null ? acDef.aircraftParameters.maxSpeed : 0f;
+                    float acMass = acDef.mass;
+                    string tag = ((acDef.code ?? "") + " " + (acDef.unitName ?? "") + " " + (acDef.jsonKey ?? "")).ToLowerInvariant();
+                    bool isNonFighterAir =
+                        (maxSpd > 1f && maxSpd < 175f) ||
+                        acMass > 26000f ||
+                        HasKw(tag, "darkreach", "tarantula", "chicane", "ibis", "brawler", "bomber", "cargo", "transport", "heli", "gunship", "sfb-", "mc-", "vl-", "pb-", "sb-", "mrb-", "uh-", "ah-", "lcac", "shp");
+                    RecordUnitMounts(acDef, !isNonFighterAir, isGroundOrShip: false);
+                }
+            }
+            if (enc.vehicles != null)
+            {
+                foreach (var v in enc.vehicles) RecordUnitMounts(v, false, isGroundOrShip: true);
+            }
+            if (enc.ships != null)
+            {
+                foreach (var sh in enc.ships) RecordUnitMounts(sh, false, isGroundOrShip: true);
+            }
+            if (enc.buildings != null)
+            {
+                foreach (var b in enc.buildings) RecordUnitMounts(b, false, isGroundOrShip: true);
+            }
+        }
+
+        private static bool TryGetMountSortedExtents(WeaponMount m, out Vector3 sortedSize)
+        {
+            sortedSize = Vector3.zero;
+            if (m == null || m.prefab == null) return false;
+            if (CachedMountSortedExtents.TryGetValue(m, out sortedSize))
+                return sortedSize.sqrMagnitude > 0.0001f;
+
+            try
+            {
+                Transform root = m.prefab.transform;
+                Matrix4x4 invRoot = root.worldToLocalMatrix;
+                bool hasBounds = false;
+                Vector3 minV = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                Vector3 maxV = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+
+                void EncapsulateMeshBounds(Transform tr, Bounds b)
+                {
+                    if (b.size.sqrMagnitude < 0.000001f) return;
+                    Matrix4x4 toRoot = invRoot * tr.localToWorldMatrix;
+                    Vector3 c = b.center;
+                    Vector3 e = b.extents;
+                    for (int ix = -1; ix <= 1; ix += 2)
+                    for (int iy = -1; iy <= 1; iy += 2)
+                    for (int iz = -1; iz <= 1; iz += 2)
+                    {
+                        Vector3 p = toRoot.MultiplyPoint3x4(new Vector3(c.x + ix * e.x, c.y + iy * e.y, c.z + iz * e.z));
+                        minV = Vector3.Min(minV, p);
+                        maxV = Vector3.Max(maxV, p);
+                        hasBounds = true;
+                    }
+                }
+
+                var mfs = m.prefab.GetComponentsInChildren<MeshFilter>(true);
+                for (int i = 0; i < mfs.Length; i++)
+                {
+                    var mf = mfs[i];
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    var mr = mf.GetComponent<MeshRenderer>();
+                    if (mr != null && (!mr.enabled || mr.forceRenderingOff)) continue;
+                    EncapsulateMeshBounds(mf.transform, mf.sharedMesh.bounds);
+                }
+
+                var smrs = m.prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                for (int i = 0; i < smrs.Length; i++)
+                {
+                    var smr = smrs[i];
+                    if (smr == null || smr.sharedMesh == null || !smr.enabled) continue;
+                    EncapsulateMeshBounds(smr.transform, smr.sharedMesh.bounds);
+                }
+
+                if (hasBounds)
+                {
+                    Vector3 sz = maxV - minV;
+                    float[] d = { Mathf.Abs(sz.x), Mathf.Abs(sz.y), Mathf.Abs(sz.z) };
+                    Array.Sort(d); // d[0] = thinnest, d[1] = middle, d[2] = longest
+                    sortedSize = new Vector3(d[0], d[1], d[2]);
+                }
+            }
+            catch
+            {
+                sortedSize = Vector3.zero;
+            }
+
+            CachedMountSortedExtents[m] = sortedSize;
+            return sortedSize.sqrMagnitude > 0.0001f;
+        }
+
+        private static bool IsMountPhysicallyWithinLimits(WeaponMount m, float maxThin, float maxMid, float maxLong, float maxCrossSection, float maxVolume)
+        {
+            if (IsBuiltInOrVanillaMount(m)) return true;
+            if ((Plugin.ModdedWeaponCompatibility?.Value ?? F4ThirdPartyWeaponMode.Filtered) == F4ThirdPartyWeaponMode.Unrestricted)
+                return true;
+            if (!TryGetMountSortedExtents(m, out Vector3 sz)) return true;
+
+            float thin = sz.x;
+            float mid  = sz.y;
+            float lng  = sz.z;
+            if (thin > maxThin || mid > maxMid || lng > maxLong) return false;
+            if (thin * mid > maxCrossSection) return false;
+            if (thin * mid * lng > maxVolume) return false;
+            return true;
+        }
+
+        private static bool HasAbsurdOrNonFighterKeyword(WeaponMount m)
+        {
+            if (m == null) return false;
+            return HasKw(m,
+                "tbm", "msv", "vls", "silo", "ballistic", "icbm", "srbm", "mrbm",
+                "quadpack", "octapack", "hexpack", "container", "pallet", "rapid dragon",
+                "crate", "truck", "vehicle", "launcher box", "stuffed in",
+                "naval", "ship", "corvette", "destroyer", "frigate", "cruiser", "carrier",
+                "torpedo", "depth charge", "seamine", "sonobuoy",
+                "howitzer", "artillery", "mortar", "flak", "ciws", "phalanx", "spaa",
+                "turret", "gunship", "bomber", "cargo", "uav", "drone", "loiter", "kamikaze",
+                "meme", "joke", "cursed", "railgun", "orbital");
+        }
+
+        public static bool PassesThirdPartyCompatibilityFilter(WeaponMount m)
+        {
+            if (m == null) return false;
+            var mode = Plugin.ModdedWeaponCompatibility != null
+                ? Plugin.ModdedWeaponCompatibility.Value
+                : F4ThirdPartyWeaponMode.Filtered;
+
+            if (mode == F4ThirdPartyWeaponMode.VanillaOnly)
+                return IsBuiltInOrVanillaMount(m);
+
+            if (IsBuiltInOrVanillaMount(m))
+                return true;
+
+            if (mode == F4ThirdPartyWeaponMode.Unrestricted)
+                return true;
+
+            // Filtered mode (default): allow realistic modded fighter stores (and sleek single air-launched cruise missiles), reject ground/ship/TBM/bomber/oversized mounts
+            if (m.prefab == null) return false;
+            if (GroundOrShipMounts.Contains(m) && !FighterExternalMounts.Contains(m))
+                return false;
+            if (HasAbsurdOrNonFighterKeyword(m))
+                return false;
+
+            bool isSingleAirCruise = m.ammo == 1 && !m.missileBay && !m.turret && IsCruiseMissile(m) && GetMountLoadedMass(m) <= 2250f;
+            if (HeavyAirOnlyMounts.Contains(m) && !FighterExternalMounts.Contains(m) && !isSingleAirCruise)
+                return false;
+
+            if (!IsMountPhysicallyWithinLimits(m, maxThin: 1.15f, maxMid: 1.35f, maxLong: 6.40f, maxCrossSection: 1.15f, maxVolume: 4.60f))
+                return false;
+            return true;
+        }
+
         public static float GetMountLoadedMass(WeaponMount m)
         {
             if (m == null) return 99999f;
-            if (m.mass > 1f) return m.mass;
-            float roundMass = (m.info != null) ? m.info.massPerRound : 0f;
-            return m.emptyMass + roundMass * Mathf.Max(1, m.ammo);
+            int effectiveAmmo = Mathf.Max(0, m.ammo);
+            if (!IsBuiltInOrVanillaMount(m) && m.prefab != null)
+            {
+                try
+                {
+                    var weapons = m.prefab.GetComponentsInChildren<Weapon>(true);
+                    if (weapons != null && weapons.Length > 0)
+                    {
+                        int prefabAmmo = 0;
+                        for (int i = 0; i < weapons.Length; i++)
+                        {
+                            if (weapons[i] != null && weapons[i].ammo > 0)
+                                prefabAmmo += weapons[i].ammo;
+                        }
+                        if (prefabAmmo > effectiveAmmo) effectiveAmmo = prefabAmmo;
+                    }
+                }
+                catch { }
+            }
+            float roundMass = (m.info != null) ? Mathf.Max(0f, m.info.massPerRound) : 0f;
+            float computed = Mathf.Max(0f, m.emptyMass) + roundMass * Mathf.Max(1, effectiveAmmo);
+            float declared = Mathf.Max(0f, m.mass);
+            return Mathf.Max(declared, computed);
         }
 
         public static bool HasKw(WeaponMount m, params string[] keywords)
@@ -8397,11 +8812,11 @@ namespace F4PhantomMod
         public static bool IsLaserWeapon(WeaponMount m)
         {
             if (m == null) return false;
-            // Laser-guided conventional bombs (Auger/Paveway) are valid ballistic bombs, not direct-energy lasers
+            // Laser-guided conventional bombs (Auger/Paveway) and laser-guided rockets (Lynchpin/Kingpin) are not direct-energy lasers
             if (m.info != null && (m.info.bomb || m.info.glideBomb))
                 return false;
 
-            if (IsTargetingPod(m)) return false;
+            if (IsTargetingPod(m) || IsRocketPod(m)) return false;
 
             if (HasKw(m, "120kw", "high energy laser", "energy laser", "directed energy", "laser cannon", "laser turret", "laser weapon", "hel_"))
                 return true;
@@ -8432,6 +8847,7 @@ namespace F4PhantomMod
         public static bool IsExcludedWeapon(WeaponMount m)
         {
             if (m == null) return false;
+            if (IsF4GChinJammerMount(m)) return false; // Dedicated Station 0 F-4G Wild Weasel nose-chin jammer
 
             // 1. Laser / directed-energy weapons
             if (IsLaserWeapon(m)) return true;
@@ -8451,18 +8867,31 @@ namespace F4PhantomMod
             // 6. AGM-48 (strictly excluded from F-4 Phantom)
             if (HasKw(m, "agm-48", "agm48", "agm_48", "agm1")) return true;
 
+            // 7. Multi-ARAD racks (e.g. 2x ARAD-116 / 2x ARAD-45 strictly excluded; single 1x ARAD only on Inner Wing Pylons)
+            if (m.ammo > 1 && IsAntiRadiationMissile(m)) return true;
+
             return false;
+        }
+
+        public static bool IsAgm68Mount(WeaponMount m)
+        {
+            if (m == null) return false;
+            return HasKw(m, "agm-68", "agm68", "agm_68", "agm_heavy");
         }
 
         public static bool IsExternalStoreMount(WeaponMount m)
         {
-            if (m == null || m.missileBay || m.turret || m.Cargo || m.Troops || m.GunAmmo)
+            if (m == null || IsMountDisabledOrEvent(m) || m.missileBay || m.turret || m.radar || m.slingloadHook || m.Cargo || m.Troops || m.GunAmmo)
                 return false;
             if (IsExcludedWeapon(m))
                 return false; // Strictly exclude lasers, AT-145, ATP-1, and IRM-S1!
+            if (!PassesThirdPartyCompatibilityFilter(m))
+                return false;
 
             if (m.info != null && m.info.gun)
                 return false; // Internal guns are only for Station 0 (no external gun pods)!
+            if (IsF4GChinJammerMount(m))
+                return false; // F-4G nose-chin jammer is strictly exclusive to Station 0 (replaces Vulcan)!
 
             string key = m.jsonKey ?? "";
             string nm  = m.name ?? "";
@@ -8519,7 +8948,9 @@ namespace F4PhantomMod
             if (m == null) return false;
             if (HasKw(m, "lynchpin", "agr-18", "kingpin", "agr-24", "rocket", "ffar", "mighty mouse", "hydra", "zuni", "crv7", "s-5", "s-8", "s-13", "s-24", "lau-"))
                 return true;
-            if (m.ammo >= 4 && m.info != null && !m.info.bomb && !m.info.gun && !m.info.nuclear && m.info.massPerRound > 0f && m.info.massPerRound < 60f)
+            if (HasKw(m, "agm", "ashm", "cruise", "tbm", "sam"))
+                return false;
+            if (m.ammo >= 6 && m.info != null && !m.info.bomb && !m.info.gun && !m.info.nuclear && m.info.massPerRound > 0f && m.info.massPerRound < 45f && GetMountLoadedMass(m) <= 950f)
                 return true;
             return false;
         }
@@ -8527,16 +8958,33 @@ namespace F4PhantomMod
         public static bool IsAntiRadiationMissile(WeaponMount m)
         {
             if (m == null) return false;
-            if (m.ammo > 2) return false;
+            if (m.ammo > 4) return false;
             if (m.info != null && m.info.effectiveness.antiRadar > 0.5f)
                 return true;
             return HasKw(m, "arad-116", "arad", "shrike", "agm-45", "agm-88", "harm", "alarm", "antirad", "anti-rad", "sidearm", "agm-122", "kh-31p", "kh-25mp", "standard arm", "agm-78");
         }
 
+        public static bool IsCruiseMissile(WeaponMount m)
+        {
+            if (m == null) return false;
+            if (IsRocketPod(m) || IsAntiRadiationMissile(m) || IsEcmPod(m) || IsTargetingPod(m))
+                return false;
+            if (HasKw(m, "cruise", "alcm", "alm-c", "alm_", "c450", "c-450", "jassm", "storm shadow", "scalp", "taurus", "tomahawk", "kalibr", "kh-59", "kh-101", "agm-86", "agm-158", "agm-142", "slam", "delilah", "popeye"))
+                return true;
+            if (m.info != null && m.info.missile && !m.info.bomb && !m.info.glideBomb &&
+                m.info.overHorizon && m.info.effectiveness.antiSurface >= 0.4f &&
+                m.info.effectiveness.antiSurface > m.info.effectiveness.antiAir &&
+                !HasKw(m, "tusko", "ashm3", "agm-68", "agm68", "agm-65", "maverick"))
+            {
+                return true;
+            }
+            return false;
+        }
+
         public static bool IsAirToAirMissile(WeaponMount m)
         {
             if (m == null) return false;
-            if (IsRocketPod(m) || IsAntiRadiationMissile(m) || IsNuclearStore(m) || IsEcmPod(m) || IsTargetingPod(m))
+            if (IsRocketPod(m) || IsAntiRadiationMissile(m) || IsCruiseMissile(m) || IsNuclearStore(m) || IsEcmPod(m) || IsTargetingPod(m))
                 return false;
             // Explicitly exclude Air-to-Ground & Anti-Ship missiles (e.g. AGM-68 has secondary antiAir effectiveness vs helis)
             if (HasKw(m, "agm", "ashm", "maverick", "bullpup", "atgm", "kh-25", "kh-29", "as.30", "brimstone", "hellfire", "tusko", "lynchpin", "kingpin"))
@@ -8578,9 +9026,9 @@ namespace F4PhantomMod
         public static bool IsTacticalAGM(WeaponMount m)
         {
             if (m == null) return false;
-            if (IsRocketPod(m) || IsAntiRadiationMissile(m) || IsAirToAirMissile(m) || IsNuclearStore(m) || IsEcmPod(m) || IsTargetingPod(m))
+            if (IsRocketPod(m) || IsAntiRadiationMissile(m) || IsAirToAirMissile(m) || IsCruiseMissile(m) || IsNuclearStore(m) || IsEcmPod(m) || IsTargetingPod(m))
                 return false;
-            if (HasKw(m, "agm-68", "agm68", "agm_heavy", "agm-48", "agm48", "agm_scanner", "agm-65", "maverick", "bullpup", "agm12", "agm-12", "kh-25", "kh-29", "as.30", "brimstone", "hellfire", "agm-114", "agm-", "agm_"))
+            if (HasKw(m, "agm-68", "agm68", "agm_heavy", "agm-48", "agm48", "agm_scanner", "agm-65", "maverick", "bullpup", "agm12", "agm-12", "kh-25", "kh-29", "as.30", "brimstone", "hellfire", "agm-114", "agm-", "agm_", "ashm", "tusko", "harpoon", "exocet"))
                 return true;
             if (m.info != null && m.info.missile && m.info.effectiveness.antiSurface >= 0.4f)
                 return true;
@@ -8590,7 +9038,7 @@ namespace F4PhantomMod
         public static bool IsBomb(WeaponMount m)
         {
             if (m == null) return false;
-            if (IsRocketPod(m) || IsAirToAirMissile(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsNuclearStore(m) || IsEcmPod(m) || IsTargetingPod(m))
+            if (IsRocketPod(m) || IsAirToAirMissile(m) || IsCruiseMissile(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsNuclearStore(m) || IsEcmPod(m) || IsTargetingPod(m))
                 return false;
             if (m.info != null && (m.info.bomb || m.info.glideBomb || m.info.laserGuided))
                 return true;
@@ -8604,7 +9052,9 @@ namespace F4PhantomMod
             if (!IsExternalStoreMount(m)) return false;
             if (m.ammo != 1) return false;
             if (GetMountLoadedMass(m) > 350f) return false;
-            if (IsNuclearStore(m) || IsBomb(m) || IsRocketPod(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsEcmPod(m) || IsTargetingPod(m))
+            if (!IsMountPhysicallyWithinLimits(m, maxThin: 0.65f, maxMid: 0.65f, maxLong: 4.60f, maxCrossSection: 0.45f, maxVolume: 1.60f))
+                return false;
+            if (IsNuclearStore(m) || IsBomb(m) || IsRocketPod(m) || IsCruiseMissile(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsEcmPod(m) || IsTargetingPod(m))
                 return false;
             return IsRadarAAM(m);
         }
@@ -8612,20 +9062,31 @@ namespace F4PhantomMod
         public static bool IsCenterlineMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
-            if (GetMountLoadedMass(m) > 2000f) return false;
-            if (IsAirToAirMissile(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsTargetingPod(m) || IsEcmPod(m))
+            float loadedMass = GetMountLoadedMass(m);
+            if (loadedMass > 2250f) return false;
+            if (IsAirToAirMissile(m) || IsEcmPod(m) || IsAntiRadiationMissile(m) || IsAgm68Mount(m))
                 return false;
 
+            // Centerline heavy station (Station 3): nukes, single cruise missiles, non-AGM-68 heavy AGMs/AShMs, targeting pods, rocket pods (Lynchpin/Kingpin), and bombs / 6x MER racks
             if (IsNuclearStore(m) && m.ammo == 1)
                 return true;
-            if (IsRocketPod(m) && m.ammo <= 21)
+            if (IsCruiseMissile(m) && m.ammo == 1)
+                return true;
+            if (IsTacticalAGM(m) && m.ammo <= 3 && loadedMass <= 1950f)
+            {
+                if (m.ammo == 1 || (m.info == null || m.info.massPerRound <= 500f))
+                    return true;
+            }
+            if (IsTargetingPod(m) && m.ammo == 1)
+                return true;
+            if (IsRocketPod(m) && m.ammo <= 21 && loadedMass <= 1150f)
                 return true;
             if (IsBomb(m))
             {
                 if (m.ammo == 1) return true;
-                if (m.ammo <= 2 && GetMountLoadedMass(m) <= 1200f) return true;
-                if (m.ammo <= 3 && GetMountLoadedMass(m) <= 1500f) return true;
-                if (m.ammo <= 6 && GetMountLoadedMass(m) <= 2000f) return true;
+                if (m.ammo <= 2 && loadedMass <= 1400f) return true;
+                if (m.ammo <= 3 && loadedMass <= 1650f) return true;
+                if (m.ammo <= 6 && loadedMass <= 2000f) return true;
             }
             return false;
         }
@@ -8633,30 +9094,40 @@ namespace F4PhantomMod
         public static bool IsInnerWingMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
-            if (GetMountLoadedMass(m) > 1950f) return false;
+            float loadedMass = GetMountLoadedMass(m);
+            if (loadedMass > 1950f) return false;
             if (IsNuclearStore(m) || IsEcmPod(m))
                 return false;
 
+            // Single conventional cruise missiles / heavy stand-off missiles on heavy inboard pylons
+            if (IsCruiseMissile(m) && m.ammo == 1)
+                return true;
+
             // Full access to all Air-to-Air Missiles (both radar AAMs like Scimitar/Scythe/Sparrow/AMRAAM and IR dogfight AAMs like AIM-9/MMR-S3)
-            if (IsAirToAirMissile(m))
+            if (IsAirToAirMissile(m) && m.ammo <= 3)
                 return true;
 
-            if (IsTacticalAGM(m) && m.ammo <= 4)
-                return true;
+            if (IsTacticalAGM(m) && m.ammo <= 3)
+            {
+                if (m.ammo == 1 || (m.info == null || m.info.massPerRound <= 500f))
+                    return true;
+            }
 
-            if (IsAntiRadiationMissile(m) && m.ammo <= 2)
+            // Single 1x ARAD only on Inner Wing Pylons (strictly NO 2x ARAD racks)
+            if (IsAntiRadiationMissile(m) && m.ammo == 1)
                 return true;
 
             if (IsTargetingPod(m) && m.ammo == 1)
                 return true;
 
-            if (IsRocketPod(m) && m.ammo <= 21)
+            if (IsRocketPod(m) && m.ammo <= 21 && loadedMass <= 1150f)
                 return true;
 
-            // Inner Wing Pylons only have 3x bombs (and single bombs) — strictly NO 6x MER bomb racks!
+            // Inner Wing Pylons allow single heavy bombs up to 1600kg and 2x/3x TER bomb racks — strictly NO 6x MER bomb racks!
             if (IsBomb(m))
             {
-                if (m.ammo <= 3 && GetMountLoadedMass(m) <= 1200f) return true;
+                if (m.ammo == 1 && loadedMass <= 1600f) return true;
+                if (m.ammo <= 3 && loadedMass <= 1350f) return true;
             }
 
             return false;
@@ -8665,27 +9136,30 @@ namespace F4PhantomMod
         public static bool IsOuterWingMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
-            if (GetMountLoadedMass(m) > 1950f) return false;
-            if (IsNuclearStore(m) || IsAirToAirMissile(m) || IsEcmPod(m))
+            float loadedMass = GetMountLoadedMass(m);
+            if (loadedMass > 1750f) return false;
+            if (!IsMountPhysicallyWithinLimits(m, maxThin: 1.05f, maxMid: 1.25f, maxLong: 5.20f, maxCrossSection: 1.05f, maxVolume: 3.60f))
+                return false;
+            if (IsNuclearStore(m) || IsAirToAirMissile(m) || IsCruiseMissile(m) || IsEcmPod(m) || IsAntiRadiationMissile(m) || IsAgm68Mount(m))
                 return false;
 
-            if (IsTacticalAGM(m) && m.ammo <= 4)
+            if (IsTacticalAGM(m) && m.ammo <= 3 && loadedMass <= 1450f)
+            {
+                if (m.ammo == 1 || (m.info == null || m.info.massPerRound <= 500f))
+                    return true;
+            }
+
+            if (IsTargetingPod(m) && m.ammo == 1 && loadedMass <= 600f)
                 return true;
 
-            if (IsAntiRadiationMissile(m) && m.ammo == 1)
-                return true;
-
-            if (IsTargetingPod(m) && m.ammo == 1)
-                return true;
-
-            if (IsRocketPod(m) && m.ammo <= 21)
+            if (IsRocketPod(m) && m.ammo <= 21 && loadedMass <= 1050f)
                 return true;
 
             // Allows 6x MER racks (PAB-250 x6, PAB-125 x6, PAB-80LR x6, Mk 82 x6), 3x TER racks, and twin/single heavy bombs
             if (IsBomb(m))
             {
-                if (m.ammo <= 2 && GetMountLoadedMass(m) <= 1200f) return true;
-                if (m.ammo <= 6 && GetMountLoadedMass(m) <= 1950f) return true;
+                if (m.ammo <= 2 && loadedMass <= 1200f) return true;
+                if (m.ammo <= 6 && loadedMass <= 1750f) return true;
             }
 
             return false;
@@ -8696,6 +9170,8 @@ namespace F4PhantomMod
             if (!IsExternalStoreMount(m)) return false;
             if (m.ammo != 1) return false;
             if (GetMountLoadedMass(m) > 220f) return false;
+            if (!IsMountPhysicallyWithinLimits(m, maxThin: 0.55f, maxMid: 0.55f, maxLong: 3.60f, maxCrossSection: 0.30f, maxVolume: 0.90f))
+                return false;
             if (HasKw(m, "agm", "ashm", "maverick", "bullpup", "arm", "arad"))
                 return false;
             if (IsNuclearStore(m) || IsBomb(m) || IsRocketPod(m) || IsTacticalAGM(m) || IsAntiRadiationMissile(m) || IsEcmPod(m) || IsTargetingPod(m))
@@ -8791,6 +9267,7 @@ namespace F4PhantomMod
             Ensure6BombMerMount(enc, "PAB250LR_x6", "PAB-250LR x6", 250f, 5.0f, new[] { "PAB-250LR", "PAB250LR" });
             Ensure6BombMerMount(enc, "PAB125_x6", "PAB-125 x6", 125f, 4.0f, new[] { "PAB-125", "PAB125", "PAB-125HD", "PAB125HD" });
             EnsurePaveSpikePodMount(enc);
+            EnsureF4GChinJammerMount(enc);
         }
 
         public static WeaponMount Ensure6BombMerMount(Encyclopedia enc, string jsonKey, string mountName, float bombMassKg, float targetTotalCostM, string[] searchKeywords)
@@ -8799,11 +9276,8 @@ namespace F4PhantomMod
             {
                 if (CreatedMerMounts.TryGetValue(jsonKey, out var cachedMount) && cachedMount != null)
                 {
-                    cachedMount.emptyCost = 0.50f;
-                    if (cachedMount.info != null)
-                    {
-                        cachedMount.info.costPerRound = Mathf.Max(0.05f, targetTotalCostM - 0.50f) / 6f;
-                    }
+                    float roundCost = cachedMount.info != null ? cachedMount.info.costPerRound : 0f;
+                    cachedMount.emptyCost = Mathf.Max(0.25f, targetTotalCostM - roundCost * 6f);
                     return cachedMount;
                 }
 
@@ -8826,13 +9300,12 @@ namespace F4PhantomMod
                 if (existing != null)
                 {
                     CreatedMerMounts[jsonKey] = existing;
-                    existing.emptyCost = 0.50f;
-                    if (existing.info != null)
-                    {
-                        existing.info.costPerRound = Mathf.Max(0.05f, targetTotalCostM - 0.50f) / 6f;
-                    }
+                    float roundCost = existing.info != null ? existing.info.costPerRound : 0f;
+                    existing.emptyCost = Mathf.Max(0.25f, targetTotalCostM - roundCost * 6f);
                     return existing;
                 }
+
+                bool wantLR = jsonKey.IndexOf("LR", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 // Find external source mount for this bomb (strictly exclude any 6x racks or mounts created by this mod!)
                 var candidateMounts = allMounts
@@ -8842,6 +9315,7 @@ namespace F4PhantomMod
                                 !(m.jsonKey != null && m.jsonKey.IndexOf("_x6", StringComparison.OrdinalIgnoreCase) >= 0) &&
                                 !(m.name != null && m.name.IndexOf("_x6", StringComparison.OrdinalIgnoreCase) >= 0) &&
                                 !(m.mountName != null && m.mountName.IndexOf("x6", StringComparison.OrdinalIgnoreCase) >= 0) &&
+                                (wantLR || (!HasKw(m, "LR", "Glide") && (m.info == null || !HasKw(m.info.weaponName, "LR", "Glide")))) &&
                                 (HasKw(m, searchKeywords) || (m.info != null && HasKw(m.info.weaponName, searchKeywords))))
                     .ToList();
 
@@ -9074,18 +9548,17 @@ namespace F4PhantomMod
                     }
                 }
 
-                // Clone WeaponInfo so we can customize cost without affecting other mounts
-                WeaponInfo customInfo = UnityEngine.Object.Instantiate(bombInfo);
-                float rackEmptyCost = 0.50f; // $0.5M empty rack cost
-                float remainingCost = Mathf.Max(0.05f, targetTotalCostM - rackEmptyCost);
-                customInfo.costPerRound = remainingCost / 6f; // Exactly targetTotalCostM when 6 rounds are loaded!
+                // Reuse the exact original WeaponInfo instance (never clone it!) so WeaponManager.StationExistsForWeaponInfo
+                // groups 6x MER racks into the SAME weapon station as single/triple racks of the same bomb (e.g. PAB-250 x3 + PAB-250 x6).
+                // Adjust only the MER rack's emptyCost to preserve total rack pricing without mutating shared vanilla costPerRound.
+                float rackEmptyCost = Mathf.Max(0.25f, targetTotalCostM - bombInfo.costPerRound * 6f);
 
                 // Create the new WeaponMount
                 WeaponMount newMount = UnityEngine.Object.Instantiate(srcMount);
                 newMount.name = jsonKey;
                 newMount.mountName = mountName;
                 newMount.jsonKey = jsonKey;
-                newMount.info = customInfo;
+                newMount.info = bombInfo;
                 newMount.ammo = 6;
                 newMount.emptyMass = 120f;
                 float perRoundMass = (bombInfo.massPerRound > 0f) ? bombInfo.massPerRound : bombMassKg;
@@ -9093,11 +9566,11 @@ namespace F4PhantomMod
                 newMount.emptyCost = rackEmptyCost;
                 newMount.prefab = merRoot;
 
-                // Configure all Weapon components on merRoot to point to newMount and customInfo
+                // Configure all Weapon components on merRoot to point to newMount and the shared bombInfo
                 foreach (var w in merRoot.GetComponentsInChildren<Weapon>(true))
                 {
                     if (w == null) continue;
-                    w.info = customInfo;
+                    w.info = bombInfo;
                     Traverse.Create(w).Field("mount").SetValue(newMount);
                 }
 
@@ -9124,6 +9597,8 @@ namespace F4PhantomMod
 
         private static void ConfigureF4WeaponsAndSensors(Encyclopedia enc, GameObject prefab, Aircraft aircraft, AircraftParameters f4Params, GameObject visualRoot)
         {
+            SnapshotVanillaMountsOnce(enc);
+            RefreshMountOwnershipIndex(enc);
             EnsureAllMer6Mounts(enc);
             var radar = prefab.GetComponentInChildren<Radar>(true);
             if (radar != null)
@@ -9241,14 +9716,14 @@ namespace F4PhantomMod
             var outerWingLightStores = externalMounts.Where(IsOuterWingMount).OrderBy(m => m.ammo).ThenBy(GetMountLoadedMass).ToList();
 
             // Identify the 7 F-4E stations:
-            // [0] gunSet:        M61A1 20mm Vulcan Nose Cannon (ONLY None or 750-round 20mm)
+            // [0] gunSet:        Chin Bay (M61A1 20mm Vulcan Nose Cannon OR F-4G Wild Weasel AN/APR-38 Jammer)
             // [1] fwdSparrowSet: Fwd Sparrow Belly Recesses (Left & Right, 1x Radar AAM each)
             // [2] aftSparrowSet: Aft Sparrow Belly Recesses (Left & Right, 1x Radar AAM each)
             // [3] centerlineSet: Centerline Belly Pylon (1x Heavy Bomb / Nuke / ECM / 6x MER Bomb Rack, max 1,950 kg)
             // [4] innerWingSet:  Inner Wing Pylons (Left & Right, AGMs / Medium Bombs / Rockets / AAMs, max 1,600 kg)
             // [5] heaterSet:     Heater Pylons (MMR-S3) (4x LAU-7 Shoulder Rails on Inboard Pylons, 1x Dogfight IR AAM each)
             // [6] outerWingSet:  Outer Wing Pylons (Left & Right, Light Bombs / 6x MER / Rockets / Light AGM, max 1,500 kg)
-            HardpointSet gunSet        = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "M61A1 20mm Vulcan") ?? (wm.hardpointSets.Length > 0 ? wm.hardpointSets[0] : new HardpointSet());
+            HardpointSet gunSet        = wm.hardpointSets.FirstOrDefault(s => s != null && (s.name == "M61A1 20mm Vulcan" || s.name.IndexOf("Vulcan", StringComparison.OrdinalIgnoreCase) >= 0)) ?? (wm.hardpointSets.Length > 0 ? wm.hardpointSets[0] : new HardpointSet());
             HardpointSet fwdSparrowSet = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Fwd Sparrow Belly Recesses") ?? (wm.hardpointSets.Length > 1 ? wm.hardpointSets[1] : new HardpointSet());
             HardpointSet aftSparrowSet = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Aft Sparrow Belly Recesses") ?? (wm.hardpointSets.Length > 2 ? wm.hardpointSets[2] : new HardpointSet());
             HardpointSet centerlineSet = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Centerline Belly Pylon");
@@ -9380,10 +9855,10 @@ namespace F4PhantomMod
                 return cloned;
             }
 
-            // 1. Configure Station 0: M61A1 20mm Vulcan Nose Cannon — strictly ONLY None or the single 750-round 20mm gun
+            // 1. Configure Station 0: Chin Bay — None, internal M61A1 20mm Vulcan, or F-4G Wild Weasel AN/APR-38 Chin Jammer
             if (gunSet != null)
             {
-                gunSet.name = "M61A1 20mm Vulcan";
+                gunSet.name = "Chin Bay (Vulcan / F-4G Jammer)";
                 gunSet.precludingHardpointSets = new List<byte>();
                 if (gunSet.hardpoints == null)
                     gunSet.hardpoints = new List<Hardpoint>();
@@ -9403,6 +9878,12 @@ namespace F4PhantomMod
                     single20mm750Gun.tailHook = true;
                     gunSet.weaponOptions.Add(single20mm750Gun);
                     gunSet.weaponMount = single20mm750Gun;
+                }
+                var f4gJammerMount = EnsureF4GChinJammerMount(enc);
+                if (f4gJammerMount != null && !gunSet.weaponOptions.Contains(f4gJammerMount))
+                {
+                    f4gJammerMount.tailHook = true;
+                    gunSet.weaponOptions.Add(f4gJammerMount);
                 }
             }
 
@@ -9615,11 +10096,11 @@ namespace F4PhantomMod
                 SortWeaponOptions(set);
             }
 
-            // Inner Wing Pylons: X = ±2.09m, Y = -0.41m, Z = +1.05m (max 1,100 kg per pylon)
-            SetupWingStation(innerWingSet, "Inner Wing Pylons", 2.09f, -0.41f, 1.05f, innerWingStores);
+            // Inner Wing Pylons: X = ±2.09m, Y = -0.54m, Z = +1.05m (flush with bottom keel at -0.545m for clean separation below LAU-7 heater rails)
+            SetupWingStation(innerWingSet, "Inner Wing Pylons", 2.09f, -0.54f, 1.05f, innerWingStores);
 
-            // Heater Pylons: 4x LAU-7 shoulder rails on inner wing pylons (MMR-S3 / AIM-9 IR missiles)
-            SetupHeaterStation(heaterSet, "Heater Pylons (MMR-S3)", heaterStores);
+            // Heater Pylons: 4x LAU-7 shoulder rails on inner wing pylons (dogfight IR missiles)
+            SetupHeaterStation(heaterSet, "Heater Pylons", heaterStores);
 
             // Outer Wing Pylons: X = ±3.415m, Y = -0.39m, Z = -1.18m (max 550 kg per pylon)
             SetupWingStation(outerWingSet, "Outer Wing Pylons", 3.415f, -0.39f, -1.18f, outerWingLightStores);
@@ -9633,11 +10114,10 @@ namespace F4PhantomMod
             if (heaterSet != null)     finalSets.Add(heaterSet);
             if (outerWingSet != null)  finalSets.Add(outerWingSet);
 
-            // Restrict Heater Pylons (LAU-7 shoulder rails) so they are ONLY usable when Inner/Middle Wing Pylons are empty!
-            int innerWingIdx = innerWingSet != null ? finalSets.IndexOf(innerWingSet) : -1;
-            if (heaterSet != null && innerWingIdx >= 0)
+            // Allow Heater Pylons (LAU-7 shoulder rails) to be used simultaneously alongside Inner Wing Pylons
+            if (heaterSet != null)
             {
-                heaterSet.precludingHardpointSets = new List<byte> { (byte)innerWingIdx };
+                heaterSet.precludingHardpointSets = new List<byte>();
             }
 
             int globalHpIdx = 0;
@@ -9656,21 +10136,25 @@ namespace F4PhantomMod
         }
 
         private static readonly string[] F4GunKeys = { "gun_20mm_internal", "20mm" };
+        private static readonly string[] F4GJammerKeys = { F4GJammerJsonKey, "APR-38", "Wild Weasel Jammer" };
         private static readonly string[] F4ScimitarKeys = { "AAM4_single", "Scimitar" };
         private static readonly string[] F4ScytheKeys = { "AAM2_single", "Scythe" };
         private static readonly string[] F4HeaterKeys = { "AAM1_single", "MMR-S3", "MMR", "Sidewinder" };
         private static readonly string[] F4MaverickKeys = { "AGM_heavy_triple", "AGM_heavyx2", "AGM_heavy_double", "AGM-68" };
         private static readonly string[] F4MaverickPairKeys = { "AGM_heavyx2", "AGM_heavy_double", "AGM_heavy_triple", "AGM-68" };
         private static readonly string[] F4BullpupKeys = { "AGM12MCLOS", "AGM-12", "AGM12", "Bullpup" };
+        private static readonly string[] F4CruiseKeys = { "CruiseMissile1", "ALM-C450", "ALCM", "cruise", "AShM1_single", "AShM-300" };
+        private static readonly string[] F4NukeCruiseKeys = { "CruiseMissile20", "ALM-C450", "20kt", "nuclearBomb1_external", "1.5kt" };
 
         private static readonly HashSet<string> F4KnownBuiltinMountKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "gun_20mm_internal",
+            F4GJammerJsonKey,
             "AAM1_single", "AAM1_double", "AAM1_triple",
             "AAM2_single", "AAM2_double",
             "AAM4_single", "AAM4_double",
-            "AGM_heavy_triple", "AGM_heavyx2", "AGM_heavy_double", "AGM_scanner1_double_compact",
-            "ARM1_single", "ARM1_double",
+            "AGM_heavy_triple", "AGM_heavyx2", "AGM_heavy_double", "AGM_heavy_single", "AGM_scanner1_double_compact",
+            "ARM1_single",
             "AShM1_single", "AShM2_single", "AShM2_double", "AShM3_single",
             "RocketPod1_triple", "Rocket2_4Pod", "Rocket2_4Podx3",
             "bomb_125_triple", "bomb_125_quad",
@@ -9767,7 +10251,7 @@ namespace F4PhantomMod
             bool TryAddSlots(string name, float fuelRatio, WeaponMount[] slots)
             {
                 if (slots == null || slots.Length != count) return false;
-                // Enforce precludingHardpointSets (e.g. Heater Pylons cleared automatically if Inner Wing Pylons are loaded)
+                // Enforce any configured precludingHardpointSets on standard loadouts
                 for (int i = 0; i < count; i++)
                 {
                     var precl = wm.hardpointSets[i]?.precludingHardpointSets;
@@ -9880,6 +10364,52 @@ namespace F4PhantomMod
                 (1, F4HeaterKeys),
                 (0, null));
 
+            TryAddPreset("Light Scramble Interceptor (Clean Mach 2 CAP)", 0.65f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (0, null),
+                (0, null),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            TryAddPreset("Heavy All-Weather Interceptor (8x Scythe & 4x MMR-S3)", 0.92f,
+                (5000, F4GunKeys),
+                (1, F4ScytheKeys),
+                (1, F4ScytheKeys),
+                (0, null),
+                (2, new[] { "AAM2_double" }),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            // --- Stand-Off Cruise Missile & Heavy Deep Strike Variants ---
+            TryAddPreset("Stand-Off Cruise Strike (3x Cruise Missiles)", 0.95f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, F4CruiseKeys),
+                (1, F4CruiseKeys),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            TryAddPreset("Deep Strike Cruise & Bombs (1x Cruise & 6x PAB-250)", 0.92f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, F4CruiseKeys),
+                (3, new[] { "bomb_250_triple", "bomb_glide1_triple" }),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            TryAddPreset("Wild Weasel Cruise Hunter (1x Cruise & 2x ARAD-116)", 0.92f,
+                (5000, F4GunKeys),
+                (1, F4ScytheKeys),
+                (1, F4ScimitarKeys),
+                (1, F4CruiseKeys),
+                (1, new[] { "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (0, null));
+
             // --- Tactical & Precision Strike Variants ---
             TryAddPreset("Precision Stand-Off Strike (PAB-250LR & AGM-68)", 0.90f,
                 (5000, F4GunKeys),
@@ -9890,23 +10420,23 @@ namespace F4PhantomMod
                 (1, F4HeaterKeys),
                 (2, new[] { "bomb_250_glide_double", "bomb_glide1_triple" }));
 
-            TryAddPreset("Armor Column Hunter (Eyeball Mk.II & AGM-68)", 0.90f,
+            TryAddPreset("Armor Column Hunter (AGM-68 & Eyeball Mk.II)", 0.90f,
                 (5000, F4GunKeys),
                 (1, F4ScytheKeys),
                 (1, F4ScimitarKeys),
                 (4, new[] { "bomb_125_quad", "bomb_250_triple" }),
-                (2, new[] { "AGM_scanner1_double_compact" }),
+                (3, F4MaverickKeys),
                 (1, F4HeaterKeys),
-                (3, F4MaverickKeys));
+                (2, new[] { "AGM_scanner1_double_compact" }));
 
-            TryAddPreset("Heavy Maverick Strike (12x AGM-68)", 0.90f,
+            TryAddPreset("Heavy Maverick Strike (6x AGM-68 & 12x PAB-80LR)", 0.90f,
                 (5000, F4GunKeys),
                 (1, F4ScytheKeys),
                 (1, F4ScytheKeys),
                 (0, null),
                 (3, F4MaverickKeys),
                 (1, F4HeaterKeys),
-                (3, F4MaverickKeys));
+                (6, new[] { "PAB80LR_x6", "bomb_glide1_triple" }));
 
             TryAddPreset("Bunker Buster Deep Strike (3x GPO-2P Auger)", 0.90f,
                 (5000, F4GunKeys),
@@ -9918,23 +10448,41 @@ namespace F4PhantomMod
                 (2, new[] { "bomb_500_double", "bomb_500_single" }));
 
             // --- SEAD Variants ---
-            TryAddPreset("Wild Weasel SEAD (4x ARAD-116)", 0.85f,
+            TryAddPreset("F-4G Wild Weasel V (APR-38 Jammer & 2x ARAD-116)", 0.88f,
+                (10, F4GJammerKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, new[] { "bomb_500_single", "bomb_250_glide_double" }),
+                (1, new[] { "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            TryAddPreset("F-4G Heavy Wild Weasel V (APR-38 Jammer, 2x ARAD-116 & Glide Bombs)", 0.90f,
+                (10, F4GJammerKeys),
+                (1, F4ScytheKeys),
+                (1, F4ScimitarKeys),
+                (2, new[] { "bomb_250_glide_double", "bomb_glide1_triple" }),
+                (1, new[] { "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (6, new[] { "PAB250LR_x6", "bomb_250_glide_double", "bomb_glide1_triple" }));
+
+            TryAddPreset("Wild Weasel SEAD (2x ARAD-116 & GPO-500)", 0.85f,
                 (5000, F4GunKeys),
                 (1, F4ScimitarKeys),
                 (1, F4ScimitarKeys),
                 (1, new[] { "bomb_500_single", "bomb_250_glide_double" }),
                 (1, new[] { "ARM1_single" }),
                 (1, F4HeaterKeys),
-                (1, new[] { "ARM1_single" }));
+                (0, null));
 
-            TryAddPreset("Heavy Wild Weasel (6x ARAD-116 & Glide Bombs)", 0.90f,
+            TryAddPreset("Heavy Wild Weasel (2x ARAD-116 & Glide Bombs)", 0.90f,
                 (5000, F4GunKeys),
                 (1, F4ScytheKeys),
                 (1, F4ScimitarKeys),
                 (2, new[] { "bomb_250_glide_double", "bomb_glide1_triple" }),
-                (2, new[] { "ARM1_double", "ARM1_single" }),
+                (1, new[] { "ARM1_single" }),
                 (1, F4HeaterKeys),
-                (1, new[] { "ARM1_single" }));
+                (2, new[] { "bomb_250_glide_double", "bomb_glide1_triple" }));
 
             // --- Anti-Ship Variants ---
             TryAddPreset("Anti-Ship Strike (6x AGM-99)", 0.90f,
@@ -9954,6 +10502,60 @@ namespace F4PhantomMod
                 (1, new[] { "AShM1_single" }),
                 (1, F4HeaterKeys),
                 (1, new[] { "AShM3_single" }));
+
+            TryAddPreset("Long-Range Maritime Interdiction (3x AShM-300)", 0.95f,
+                (5000, F4GunKeys),
+                (1, F4ScytheKeys),
+                (1, F4ScimitarKeys),
+                (1, new[] { "AShM1_single" }),
+                (1, new[] { "AShM1_single" }),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            TryAddPreset("Fast Sea-Skimming Anti-Ship (3x Tusko-B & 2x AGM-99)", 0.92f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, new[] { "AShM3_single" }),
+                (1, new[] { "AShM3_single" }),
+                (1, F4HeaterKeys),
+                (1, new[] { "AShM2_single" }));
+
+            TryAddPreset("Wild Weasel Kingpin & SEAD (2x ARAD-116 & 36x Kingpin)", 0.88f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (21, new[] { "Rocket2_4Podx3", "Rocket2_4Pod" }),
+                (1, new[] { "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (21, new[] { "Rocket2_4Podx3", "Rocket2_4Pod" }));
+
+            TryAddPreset("Mixed Wild Weasel CAS (2x ARAD-116 & 24x Kingpin)", 0.85f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, new[] { "bomb_500_single", "bomb_250_glide_double" }),
+                (1, new[] { "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (21, new[] { "Rocket2_4Podx3", "Rocket2_4Pod" }));
+
+            TryAddPreset("Heavy CAS Tank Buster (6x AGM-68 & 42x Lynchpin)", 0.88f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, new[] { "bomb_500_single" }),
+                (3, F4MaverickKeys),
+                (1, F4HeaterKeys),
+                (21, new[] { "RocketPod1_triple" }));
+
+            TryAddPreset("Vietnam Rolling Thunder (GPO-500 & 18x PAB-250)", 0.85f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (1, new[] { "bomb_500_single" }),
+                (3, new[] { "bomb_250_triple" }),
+                (1, F4HeaterKeys),
+                (6, new[] { "PAB250_x6", "bomb_250_triple" }));
 
             // --- Rockets & CAS Variants ---
             TryAddPreset("Rocket Strike (60x AGR-24 Kingpin)", 0.85f,
@@ -9981,6 +10583,24 @@ namespace F4PhantomMod
                 (1, F4ScimitarKeys),
                 (6, new[] { "PAB80LR_x6", "bomb_glide1_triple" }),
                 (3, new[] { "bomb_glide1_triple", "bomb_250_triple" }),
+                (1, F4HeaterKeys),
+                (6, new[] { "PAB80LR_x6", "bomb_glide1_triple" }));
+
+            TryAddPreset("Pave Spike Bunker Buster (AN/ASQ-153 & 3x GPO-2P Auger)", 0.90f,
+                (5000, F4GunKeys),
+                (1, new[] { PaveSpikeJsonKey, "Pave Spike" }),
+                (1, F4ScimitarKeys),
+                (1, new[] { "bomb_penetrator1_mount" }),
+                (1, new[] { "bomb_penetrator1_mount" }),
+                (1, F4HeaterKeys),
+                (3, new[] { "bomb_glide1_triple", "bomb_250_triple" }));
+
+            TryAddPreset("Pave Spike Maverick Hunter (AN/ASQ-153, 6x AGM-68 & 12x PAB-80LR)", 0.88f,
+                (5000, F4GunKeys),
+                (1, new[] { PaveSpikeJsonKey, "Pave Spike" }),
+                (1, F4ScimitarKeys),
+                (0, null),
+                (3, F4MaverickKeys),
                 (1, F4HeaterKeys),
                 (6, new[] { "PAB80LR_x6", "bomb_glide1_triple" }));
 
@@ -10035,6 +10655,15 @@ namespace F4PhantomMod
                 (1, F4ScimitarKeys),
                 (1, F4ScimitarKeys),
                 (1, new[] { "nuclearBomb1_strategic_external", "250kt" }),
+                (0, null),
+                (1, F4HeaterKeys),
+                (0, null));
+
+            TryAddPreset("Stand-Off Nuclear Cruise Strike (20kt ALCM)", 0.95f,
+                (5000, F4GunKeys),
+                (1, F4ScytheKeys),
+                (1, F4ScimitarKeys),
+                (1, F4NukeCruiseKeys),
                 (0, null),
                 (1, F4HeaterKeys),
                 (0, null));
@@ -10137,6 +10766,8 @@ namespace F4PhantomMod
         public static void SyncThirdPartyWeapons(Encyclopedia enc)
         {
             if (F4Definition == null || F4Definition.unitPrefab == null) return;
+            SnapshotVanillaMountsOnce(enc);
+            RefreshMountOwnershipIndex(enc);
             EnsureAllMer6Mounts(enc);
             var wm = F4Definition.unitPrefab.GetComponentInChildren<WeaponManager>(true);
             if (wm == null || wm.hardpointSets == null || wm.hardpointSets.Length < 6) return;
@@ -10163,13 +10794,24 @@ namespace F4PhantomMod
             }
 
             // Stations:
-            // [0] Gun: NO third party sync (strictly None or internal 750-round 20mm Vulcan)
+            // [0] Chin Bay: strictly None, M61A1 20mm Vulcan, or F-4G AN/APR-38 Chin Jammer (no third-party sync)
             // [1] Fwd Sparrow Belly Recesses
             // [2] Aft Sparrow Belly Recesses
             // [3] Centerline Belly Pylon
             // [4] Inner Wing Pylons
-            // [5] Heater Pylons (MMR-S3)
+            // [5] Heater Pylons
             // [6] Outer Wing Pylons
+            HardpointSet gunSet = wm.hardpointSets.FirstOrDefault(s => s != null && (s.name == "M61A1 20mm Vulcan" || s.name.IndexOf("Vulcan", StringComparison.OrdinalIgnoreCase) >= 0)) ?? (wm.hardpointSets.Length > 0 ? wm.hardpointSets[0] : null);
+            var f4gJammerLate = EnsureF4GChinJammerMount(enc);
+            if (gunSet != null && f4gJammerLate != null)
+            {
+                if (gunSet.weaponOptions == null) gunSet.weaponOptions = new List<WeaponMount>();
+                if (!gunSet.weaponOptions.Contains(f4gJammerLate))
+                {
+                    f4gJammerLate.tailHook = true;
+                    gunSet.weaponOptions.Add(f4gJammerLate);
+                }
+            }
             HardpointSet fwdSparrowSet = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Fwd Sparrow Belly Recesses") ?? (wm.hardpointSets.Length > 1 ? wm.hardpointSets[1] : null);
             HardpointSet aftSparrowSet = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Aft Sparrow Belly Recesses") ?? (wm.hardpointSets.Length > 2 ? wm.hardpointSets[2] : null);
             HardpointSet centerlineSet = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Centerline Belly Pylon") ?? (wm.hardpointSets.Length > 3 ? wm.hardpointSets[3] : null);
@@ -10226,18 +10868,33 @@ namespace F4PhantomMod
                 }
             }
 
+            if (fwdSparrowSet?.weaponOptions != null)
+            {
+                fwdSparrowSet.weaponOptions.RemoveAll(m => m != null && !IsSparrowBellyMount(m) && !IsPaveSpikeMount(m));
+            }
+            if (aftSparrowSet?.weaponOptions != null)
+            {
+                aftSparrowSet.weaponOptions.RemoveAll(m => m != null && !IsSparrowBellyMount(m));
+            }
+            if (centerlineSet?.weaponOptions != null)
+            {
+                centerlineSet.weaponOptions.RemoveAll(m => m != null && !IsCenterlineMount(m));
+            }
             if (innerWingSet?.weaponOptions != null)
             {
-                innerWingSet.weaponOptions.RemoveAll(m => m != null && IsBomb(m) && m.ammo > 3);
+                innerWingSet.weaponOptions.RemoveAll(m => m != null && !IsInnerWingMount(m));
             }
             if (heaterSet?.weaponOptions != null)
             {
                 heaterSet.weaponOptions.RemoveAll(m => m != null && !IsHeaterPylonMount(m));
             }
-            int syncInnerIdx = Array.IndexOf(wm.hardpointSets, innerWingSet);
-            if (heaterSet != null && syncInnerIdx >= 0)
+            if (outerWingSet?.weaponOptions != null)
             {
-                heaterSet.precludingHardpointSets = new List<byte> { (byte)syncInnerIdx };
+                outerWingSet.weaponOptions.RemoveAll(m => m != null && !IsOuterWingMount(m));
+            }
+            if (heaterSet != null)
+            {
+                heaterSet.precludingHardpointSets = new List<byte>();
             }
 
             SortWeaponOptions(fwdSparrowSet);
@@ -11481,11 +12138,22 @@ LIVE IN-GAME HOT-RELOAD (PRESS F8):
 
         private static void ExportComplete3DPaintModel(string tplDir)
         {
+            const string PaintModelHeader = "# F-4E Phantom II Complete 3D Paint Model v2 (Blender / Blockbench / Substance Painter)";
             try
             {
                 string objOutPath = Path.Combine(tplDir, "F4E_3D_Paint_Model.obj");
                 string mtlOutPath = Path.Combine(tplDir, "F4E_3D_Paint_Model.mtl");
-                if (File.Exists(objOutPath) && File.Exists(mtlOutPath)) return;
+                if (File.Exists(objOutPath) && File.Exists(mtlOutPath))
+                {
+                    try
+                    {
+                        using var checkReader = new StreamReader(objOutPath, System.Text.Encoding.UTF8);
+                        string firstLine = checkReader.ReadLine();
+                        if (firstLine != null && firstLine.Contains("Model v2"))
+                            return;
+                    }
+                    catch { }
+                }
 
                 File.WriteAllText(mtlOutPath,
 @"# F-4E Phantom II 3D Paint Material
@@ -11501,23 +12169,30 @@ map_Kd F4E_Paintkit_Base.png
 
                 var parts = new (string resName, string groupName, Vector3 offset, bool skipCockpitRange)[]
                 {
-                    ("f4e_phantom.obj",        "F4E_Airframe",       Vector3.zero,                        true),
-                    ("f4e_stab_l.obj",         "F4E_Stabilizer_L",   new Vector3(-0.35f,  1.05f,  -7.25f), false),
-                    ("f4e_stab_r.obj",         "F4E_Stabilizer_R",   new Vector3( 0.35f,  1.05f,  -7.25f), false),
-                    ("f4e_rudder.obj",         "F4E_Rudder",         new Vector3( 0.00f,  2.35f,  -8.16f), false),
-                    ("f4e_aileron_l.obj",      "F4E_Aileron_L",      new Vector3(-3.33f,  0.005f, -2.905f),false),
-                    ("f4e_aileron_r.obj",      "F4E_Aileron_R",      new Vector3( 3.33f,  0.005f, -2.905f),false),
-                    ("f4e_flap_l.obj",         "F4E_Flap_L",         new Vector3(-1.97f, -0.015f, -2.46f), false),
-                    ("f4e_flap_r.obj",         "F4E_Flap_R",         new Vector3( 1.97f, -0.015f, -2.46f), false),
-                    ("f4e_airbrake_l.obj",     "F4E_Airbrake_L",     new Vector3(-2.39f, -0.085f, -1.52f), false),
-                    ("f4e_airbrake_r.obj",     "F4E_Airbrake_R",     new Vector3( 2.39f, -0.085f, -1.52f), false),
-                    ("f4e_gear_door_l.obj",    "F4E_GearDoor_L",     Vector3.zero,                        false),
-                    ("f4e_gear_door_r.obj",    "F4E_GearDoor_R",     Vector3.zero,                        false),
-                    ("f4e_gear_door_nose.obj", "F4E_GearDoor_Nose",  Vector3.zero,                        false),
+                    ("f4e_phantom.obj",             "F4E_Airframe",          Vector3.zero,                         true),
+                    ("f4e_stab_l.obj",              "F4E_Stabilizer_L",      new Vector3(-0.35f,  1.05f,  -7.25f), false),
+                    ("f4e_stab_r.obj",              "F4E_Stabilizer_R",      new Vector3( 0.35f,  1.05f,  -7.25f), false),
+                    ("f4e_rudder.obj",              "F4E_Rudder",            new Vector3( 0.00f,  2.35f,  -8.16f), false),
+                    ("f4e_aileron_l.obj",           "F4E_Aileron_L",         new Vector3(-3.33f,  0.005f, -2.905f),false),
+                    ("f4e_aileron_r.obj",           "F4E_Aileron_R",         new Vector3( 3.33f,  0.005f, -2.905f),false),
+                    ("f4e_flap_l.obj",              "F4E_Flap_L",            new Vector3(-1.97f, -0.015f, -2.46f), false),
+                    ("f4e_flap_r.obj",              "F4E_Flap_R",            new Vector3( 1.97f, -0.015f, -2.46f), false),
+                    ("f4e_airbrake_l.obj",          "F4E_Airbrake_L",        new Vector3(-2.39f, -0.085f, -1.52f), false),
+                    ("f4e_airbrake_r.obj",          "F4E_Airbrake_R",        new Vector3( 2.39f, -0.085f, -1.52f), false),
+                    ("f4e_nose_fuselage_door.obj",  "F4E_GearDoor_NoseFwd",  Vector3.zero,                         false),
+                    ("f4e_nose_side_closed.obj",    "F4E_GearDoor_NoseSide", Vector3.zero,                         false),
+                    ("f4e_main_aux_closed_l.obj",   "F4E_GearDoor_Aux_L",    Vector3.zero,                         false),
+                    ("f4e_main_aux_closed_r.obj",   "F4E_GearDoor_Aux_R",    Vector3.zero,                         false),
+                    ("f4e_main_leg_closed_l.obj",   "F4E_GearDoor_Leg_L",    Vector3.zero,                         false),
+                    ("f4e_main_leg_closed_r.obj",   "F4E_GearDoor_Leg_R",    Vector3.zero,                         false),
+                    ("f4e_main_upper_closed_l.obj", "F4E_GearDoor_Upper_L",  Vector3.zero,                         false),
+                    ("f4e_main_upper_closed_r.obj", "F4E_GearDoor_Upper_R",  Vector3.zero,                         false),
+                    ("f4e_main_inner_closed_l.obj", "F4E_GearDoor_Inner_L",  Vector3.zero,                         false),
+                    ("f4e_main_inner_closed_r.obj", "F4E_GearDoor_Inner_R",  Vector3.zero,                         false),
                 };
 
                 using var sw = new StreamWriter(objOutPath, false, System.Text.Encoding.UTF8);
-                sw.WriteLine("# F-4E Phantom II Complete 3D Paint Model (Blender / Blockbench / Substance Painter)");
+                sw.WriteLine(PaintModelHeader);
                 sw.WriteLine("mtllib F4E_3D_Paint_Model.mtl");
                 sw.WriteLine("usemtl F4E_Exterior_Livery");
 
@@ -11529,10 +12204,12 @@ map_Kd F4E_Paintkit_Base.png
                     if (s == null) continue;
                     using var sr = new StreamReader(s);
 
-                    sw.WriteLine($"o {groupName}");
-                    sw.WriteLine("usemtl F4E_Exterior_Livery");
+                    var rawV = new List<Vector3>();
+                    var rawVt = new List<string>();
+                    var rawVn = new List<string>();
+                    var keptFaces = new List<(int vi, int vti, int vni)[]>();
 
-                    int localV = 0, localVt = 0, localVn = 0, triCounter = 0;
+                    int triCounter = 0;
                     string line;
                     while ((line = sr.ReadLine()) != null)
                     {
@@ -11544,19 +12221,16 @@ map_Kd F4E_Paintkit_Base.png
                                 float.TryParse(sp[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) &&
                                 float.TryParse(sp[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float z))
                             {
-                                sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "v {0:F5} {1:F5} {2:F5}", x + offset.x, y + offset.y, z + offset.z));
-                                localV++;
+                                rawV.Add(new Vector3(x + offset.x, y + offset.y, z + offset.z));
                             }
                         }
                         else if (line.StartsWith("vt ", StringComparison.Ordinal))
                         {
-                            sw.WriteLine(line);
-                            localVt++;
+                            rawVt.Add(line);
                         }
                         else if (line.StartsWith("vn ", StringComparison.Ordinal))
                         {
-                            sw.WriteLine(line);
-                            localVn++;
+                            rawVn.Add(line);
                         }
                         else if (line.StartsWith("f ", StringComparison.Ordinal))
                         {
@@ -11564,33 +12238,129 @@ map_Kd F4E_Paintkit_Base.png
                             int fTris = Mathf.Max(1, sp.Length - 3);
                             bool skipFace = skipCockpitRange && (triCounter >= 26460 && triCounter < 30844);
                             triCounter += fTris;
-                            if (skipFace) continue;
+                            if (skipFace || sp.Length < 4) continue;
 
-                            var sb = new System.Text.StringBuilder("f");
+                            var corners = new (int vi, int vti, int vni)[sp.Length - 1];
+                            bool validFace = true;
                             for (int k = 1; k < sp.Length; k++)
                             {
                                 var idxParts = sp[k].Split('/');
-                                int vi = int.Parse(idxParts[0], CultureInfo.InvariantCulture) + vOffset;
-                                string vtiStr = (idxParts.Length > 1 && !string.IsNullOrEmpty(idxParts[1]))
-                                    ? (int.Parse(idxParts[1], CultureInfo.InvariantCulture) + vtOffset).ToString(CultureInfo.InvariantCulture)
-                                    : "";
-                                string vniStr = (idxParts.Length > 2 && !string.IsNullOrEmpty(idxParts[2]))
-                                    ? (int.Parse(idxParts[2], CultureInfo.InvariantCulture) + vnOffset).ToString(CultureInfo.InvariantCulture)
-                                    : "";
-                                if (!string.IsNullOrEmpty(vniStr))
-                                    sb.Append($" {vi}/{vtiStr}/{vniStr}");
-                                else if (!string.IsNullOrEmpty(vtiStr))
-                                    sb.Append($" {vi}/{vtiStr}");
-                                else
-                                    sb.Append($" {vi}");
+                                if (!int.TryParse(idxParts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int vi))
+                                {
+                                    validFace = false;
+                                    break;
+                                }
+                                vi = vi < 0 ? (rawV.Count + vi) : (vi - 1);
+                                if (vi < 0 || vi >= rawV.Count)
+                                {
+                                    validFace = false;
+                                    break;
+                                }
+
+                                int vti = -1;
+                                if (idxParts.Length > 1 && !string.IsNullOrEmpty(idxParts[1]) &&
+                                    int.TryParse(idxParts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedVt))
+                                {
+                                    vti = parsedVt < 0 ? (rawVt.Count + parsedVt) : (parsedVt - 1);
+                                    if (vti < 0 || vti >= rawVt.Count) vti = -1;
+                                }
+
+                                int vni = -1;
+                                if (idxParts.Length > 2 && !string.IsNullOrEmpty(idxParts[2]) &&
+                                    int.TryParse(idxParts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedVn))
+                                {
+                                    vni = parsedVn < 0 ? (rawVn.Count + parsedVn) : (parsedVn - 1);
+                                    if (vni < 0 || vni >= rawVn.Count) vni = -1;
+                                }
+
+                                corners[k - 1] = (vi, vti, vni);
                             }
-                            sw.WriteLine(sb.ToString());
+                            if (validFace) keptFaces.Add(corners);
                         }
                     }
 
-                    vOffset  += localV;
-                    vtOffset += localVt;
-                    vnOffset += localVn;
+                    if (keptFaces.Count == 0) continue;
+
+                    // Compact: emit ONLY vertices, UVs, and normals actually referenced by kept faces (strips stray/orphan verts)
+                    var vMap = new Dictionary<int, int>();
+                    var vtMap = new Dictionary<int, int>();
+                    var vnMap = new Dictionary<int, int>();
+                    var usedV = new List<Vector3>();
+                    var usedVt = new List<string>();
+                    var usedVn = new List<string>();
+
+                    for (int fi = 0; fi < keptFaces.Count; fi++)
+                    {
+                        var corners = keptFaces[fi];
+                        for (int ci = 0; ci < corners.Length; ci++)
+                        {
+                            var c = corners[ci];
+                            if (!vMap.ContainsKey(c.vi))
+                            {
+                                vMap[c.vi] = usedV.Count + 1;
+                                usedV.Add(rawV[c.vi]);
+                            }
+                            if (c.vti >= 0 && !vtMap.ContainsKey(c.vti))
+                            {
+                                vtMap[c.vti] = usedVt.Count + 1;
+                                usedVt.Add(rawVt[c.vti]);
+                            }
+                            if (c.vni >= 0 && !vnMap.ContainsKey(c.vni))
+                            {
+                                vnMap[c.vni] = usedVn.Count + 1;
+                                usedVn.Add(rawVn[c.vni]);
+                            }
+                        }
+                    }
+
+                    sw.WriteLine($"o {groupName}");
+                    sw.WriteLine("usemtl F4E_Exterior_Livery");
+
+                    for (int i = 0; i < usedV.Count; i++)
+                    {
+                        var p = usedV[i];
+                        sw.WriteLine(string.Format(CultureInfo.InvariantCulture, "v {0:F5} {1:F5} {2:F5}", p.x, p.y, p.z));
+                    }
+                    for (int i = 0; i < usedVt.Count; i++)
+                    {
+                        sw.WriteLine(usedVt[i]);
+                    }
+                    for (int i = 0; i < usedVn.Count; i++)
+                    {
+                        sw.WriteLine(usedVn[i]);
+                    }
+
+                    var sb = new System.Text.StringBuilder(64);
+                    for (int fi = 0; fi < keptFaces.Count; fi++)
+                    {
+                        var corners = keptFaces[fi];
+                        sb.Clear();
+                        sb.Append('f');
+                        for (int ci = 0; ci < corners.Length; ci++)
+                        {
+                            var c = corners[ci];
+                            int newV = vMap[c.vi] + vOffset;
+                            int newVt = c.vti >= 0 ? (vtMap[c.vti] + vtOffset) : -1;
+                            int newVn = c.vni >= 0 ? (vnMap[c.vni] + vnOffset) : -1;
+
+                            sb.Append(' ').Append(newV);
+                            if (newVn >= 0)
+                            {
+                                sb.Append('/');
+                                if (newVt >= 0) sb.Append(newVt);
+                                sb.Append('/').Append(newVn);
+                            }
+                            else if (newVt >= 0)
+                            {
+                                sb.Append('/').Append(newVt);
+                            }
+                        }
+                        sw.WriteLine(sb.ToString());
+                    }
+
+                    vOffset  += usedV.Count;
+                    vtOffset += usedVt.Count;
+                    vnOffset += usedVn.Count;
                 }
             }
             catch (Exception ex)
@@ -12062,7 +12832,7 @@ map_Kd F4E_Paintkit_Base.png
             {
                 name = "F4E_BreakBulkhead_Material"
             };
-            Color baseCol = tex != null ? Color.white : new Color(0.14f, 0.14f, 0.15f, 1f);
+            Color baseCol = tex != null ? new Color(0.94f, 0.96f, 0.92f, 1f) : new Color(0.24f, 0.25f, 0.24f, 1f);
             if (tex != null)
             {
                 F4BulkheadMaterial.mainTexture = tex;
@@ -12073,13 +12843,15 @@ map_Kd F4E_Paintkit_Base.png
             {
                 F4BulkheadMaterial.EnableKeyword("_NORMALMAP");
                 F4BulkheadMaterial.SetTexture("_BumpMap", norm);
-                if (F4BulkheadMaterial.HasProperty("_BumpScale")) F4BulkheadMaterial.SetFloat("_BumpScale", 1.10f);
+                if (F4BulkheadMaterial.HasProperty("_BumpScale")) F4BulkheadMaterial.SetFloat("_BumpScale", 1.15f);
             }
+            // Nuclear Option strips (_NORMALMAP + _EMISSION) from URP/Lit; keep compiled (_NORMALMAP) variant only
+            F4BulkheadMaterial.DisableKeyword("_EMISSION");
             if (F4BulkheadMaterial.HasProperty("_BaseColor")) F4BulkheadMaterial.SetColor("_BaseColor", baseCol);
             if (F4BulkheadMaterial.HasProperty("_Color")) F4BulkheadMaterial.SetColor("_Color", baseCol);
-            if (F4BulkheadMaterial.HasProperty("_Metallic")) F4BulkheadMaterial.SetFloat("_Metallic", 0.44f);
-            if (F4BulkheadMaterial.HasProperty("_Smoothness")) F4BulkheadMaterial.SetFloat("_Smoothness", 0.28f);
-            if (F4BulkheadMaterial.HasProperty("_Glossiness")) F4BulkheadMaterial.SetFloat("_Glossiness", 0.28f);
+            if (F4BulkheadMaterial.HasProperty("_Metallic")) F4BulkheadMaterial.SetFloat("_Metallic", 0.50f);
+            if (F4BulkheadMaterial.HasProperty("_Smoothness")) F4BulkheadMaterial.SetFloat("_Smoothness", 0.36f);
+            if (F4BulkheadMaterial.HasProperty("_Glossiness")) F4BulkheadMaterial.SetFloat("_Glossiness", 0.36f);
             if (F4BulkheadMaterial.HasProperty("_Cull")) F4BulkheadMaterial.SetInt("_Cull", 0);
             return F4BulkheadMaterial;
         }
@@ -12360,7 +13132,10 @@ map_Kd F4E_Paintkit_Base.png
                 void SetPylonVisible(string name, bool visible)
                 {
                     Transform t = airframeRoot.Find(name);
-                    if (t != null && t.gameObject.activeSelf != visible)
+                    if (t == null) return;
+                    var dn = t.GetComponent<F4DamageNode>();
+                    if (dn != null && (dn.hasDetachedVisual || dn.hasDetachedIntoDebrisClone)) return;
+                    if (t.gameObject.activeSelf != visible)
                         t.gameObject.SetActive(visible);
                 }
 
@@ -12397,13 +13172,128 @@ map_Kd F4E_Paintkit_Base.png
             bool hasUvs   = uvs   != null && uvs.Length   == verts.Length;
 
             int zoneCount = AirframeZoneNames.Length;
-            var zoneTris = new List<int>[zoneCount];
+            var zoneSliceTris = new List<(Vector3 p0, Vector3 n0, Vector4 t0, Vector2 u0,
+                                          Vector3 p1, Vector3 n1, Vector4 t1, Vector2 u1,
+                                          Vector3 p2, Vector3 n2, Vector4 t2, Vector2 u2)>[zoneCount];
             var zoneBodySkinFlags = new List<bool>[zoneCount];
             for (int z = 0; z < zoneCount; z++)
             {
-                zoneTris[z] = new List<int>(tris.Length / 4);
+                zoneSliceTris[z] = new List<(Vector3, Vector3, Vector4, Vector2, Vector3, Vector3, Vector4, Vector2, Vector3, Vector3, Vector4, Vector2)>(tris.Length / 12);
                 zoneBodySkinFlags[z] = new List<bool>(tris.Length / 12);
             }
+
+            // Helper to add an unsplit original-index triangle directly into a target zone
+            void AddRawZoneTri(int zIdx, int a, int b, int c, bool isBodySkin)
+            {
+                Vector3 na = hasNorms ? norms[a] : Vector3.up;
+                Vector3 nb = hasNorms ? norms[b] : Vector3.up;
+                Vector3 nc = hasNorms ? norms[c] : Vector3.up;
+                Vector4 ta = hasTangs ? tangs[a] : new Vector4(1f, 0f, 0f, 1f);
+                Vector4 tb = hasTangs ? tangs[b] : new Vector4(1f, 0f, 0f, 1f);
+                Vector4 tc = hasTangs ? tangs[c] : new Vector4(1f, 0f, 0f, 1f);
+                Vector2 ua = hasUvs ? uvs[a] : Vector2.zero;
+                Vector2 ub = hasUvs ? uvs[b] : Vector2.zero;
+                Vector2 uc = hasUvs ? uvs[c] : Vector2.zero;
+                zoneSliceTris[zIdx].Add((verts[a], na, ta, ua, verts[b], nb, tb, ub, verts[c], nc, tc, uc));
+                zoneBodySkinFlags[zIdx].Add(isBodySkin);
+            }
+
+            // Exact Sutherland-Hodgman axis-aligned plane clipper so wing & fuselage break seams are razor-straight
+            // structural rib lines instead of zig-zag sawtooth triangles!
+            (Vector3 p, Vector3 n, Vector4 t, Vector2 u) LerpVert(
+                (Vector3 p, Vector3 n, Vector4 t, Vector2 u) va,
+                (Vector3 p, Vector3 n, Vector4 t, Vector2 u) vb,
+                float frac,
+                int snapAxis,
+                float snapVal)
+            {
+                Vector3 p = Vector3.Lerp(va.p, vb.p, frac);
+                if (snapAxis == 0) p.x = snapVal;
+                else if (snapAxis == 1) p.y = snapVal;
+                else p.z = snapVal;
+                Vector3 n = Vector3.Lerp(va.n, vb.n, frac);
+                if (n.sqrMagnitude > 1e-8f) n.Normalize();
+                Vector3 txyz = Vector3.Lerp(new Vector3(va.t.x, va.t.y, va.t.z), new Vector3(vb.t.x, vb.t.y, vb.t.z), frac);
+                if (txyz.sqrMagnitude > 1e-8f) txyz.Normalize();
+                return (p, n, new Vector4(txyz.x, txyz.y, txyz.z, va.t.w), Vector2.Lerp(va.u, vb.u, frac));
+            }
+
+            float GetAxisCoord(Vector3 v, int axis) => axis == 0 ? v.x : (axis == 1 ? v.y : v.z);
+
+            var splitBufA = new List<((Vector3 p, Vector3 n, Vector4 t, Vector2 u) a,
+                                      (Vector3 p, Vector3 n, Vector4 t, Vector2 u) b,
+                                      (Vector3 p, Vector3 n, Vector4 t, Vector2 u) c)>(16);
+            var splitBufB = new List<((Vector3 p, Vector3 n, Vector4 t, Vector2 u) a,
+                                      (Vector3 p, Vector3 n, Vector4 t, Vector2 u) b,
+                                      (Vector3 p, Vector3 n, Vector4 t, Vector2 u) c)>(16);
+
+            void ClipBufferByPlane(
+                ref List<((Vector3 p, Vector3 n, Vector4 t, Vector2 u) a,
+                          (Vector3 p, Vector3 n, Vector4 t, Vector2 u) b,
+                          (Vector3 p, Vector3 n, Vector4 t, Vector2 u) c)> src,
+                ref List<((Vector3 p, Vector3 n, Vector4 t, Vector2 u) a,
+                          (Vector3 p, Vector3 n, Vector4 t, Vector2 u) b,
+                          (Vector3 p, Vector3 n, Vector4 t, Vector2 u) c)> dst,
+                int axis,
+                float planeVal)
+            {
+                const float eps = 1e-4f;
+                dst.Clear();
+                for (int i = 0; i < src.Count; i++)
+                {
+                    var tri = src[i];
+                    var v0 = tri.a; var v1 = tri.b; var v2 = tri.c;
+                    float d0 = GetAxisCoord(v0.p, axis) - planeVal;
+                    float d1 = GetAxisCoord(v1.p, axis) - planeVal;
+                    float d2 = GetAxisCoord(v2.p, axis) - planeVal;
+
+                    int s0 = d0 > eps ? 1 : (d0 < -eps ? -1 : 0);
+                    int s1 = d1 > eps ? 1 : (d1 < -eps ? -1 : 0);
+                    int s2 = d2 > eps ? 1 : (d2 < -eps ? -1 : 0);
+
+                    if ((s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0))
+                    {
+                        dst.Add(tri);
+                        continue;
+                    }
+
+                    // Case 1: exactly one vertex lies on the cut plane, the other two straddle it
+                    if (s0 == 0 || s1 == 0 || s2 == 0)
+                    {
+                        if (s1 == 0) { var tv = v0; v0 = v1; v1 = v2; v2 = tv; float td = d0; d0 = d1; d1 = d2; d2 = td; }
+                        else if (s2 == 0) { var tv = v2; v2 = v1; v1 = v0; v0 = tv; float td = d2; d2 = d1; d1 = d0; d0 = td; }
+                        float frac = d1 / (d1 - d2);
+                        var vi = LerpVert(v1, v2, frac, axis, planeVal);
+                        dst.Add((v0, v1, vi));
+                        dst.Add((v0, vi, v2));
+                        continue;
+                    }
+
+                    // Case 2: 1 vertex on one side, 2 vertices on the opposite side (preserve exact cyclic winding)
+                    if (s1 != s0 && s1 != s2)
+                    {
+                        var tv = v0; v0 = v1; v1 = v2; v2 = tv;
+                        float td = d0; d0 = d1; d1 = d2; d2 = td;
+                    }
+                    else if (s2 != s0 && s2 != s1)
+                    {
+                        var tv = v2; v2 = v1; v1 = v0; v0 = tv;
+                        float td = d2; d2 = d1; d1 = d0; d0 = td;
+                    }
+                    float f1 = d0 / (d0 - d1);
+                    float f2 = d0 / (d0 - d2);
+                    var i1 = LerpVert(v0, v1, f1, axis, planeVal);
+                    var i2 = LerpVert(v0, v2, f2, axis, planeVal);
+                    dst.Add((v0, i1, i2));
+                    dst.Add((i1, v1, v2));
+                    dst.Add((i1, v2, i2));
+                }
+                var tmp = src; src = dst; dst = tmp;
+            }
+
+            float[] cutPlanesX = { -5.05f, -4.098f, -2.15f, -1.28f, 1.28f, 2.15f, 4.098f, 5.05f };
+            float[] cutPlanesZ = { -5.05f, -2.60f, 1.35f, 8.03f };
+            float[] cutPlanesY = { 1.22f, 2.65f };
 
             var spLTopTris   = new List<int>(64);
             var spLUnderTris = new List<int>(64);
@@ -12588,8 +13478,8 @@ map_Kd F4E_Paintkit_Base.png
                 if (IsRightSpoilerWellTri(triIdx)) { spRWellTris.Add(i0);  spRWellTris.Add(i1);  spRWellTris.Add(i2);  continue; }
 
                 // Extract Clean J79 Variable-Area Exhaust Nozzles (480 tris per engine)
-                if (IsLeftNozzleTri(triIdx))  { zoneTris[20].Add(i0); zoneTris[20].Add(i1); zoneTris[20].Add(i2); continue; }
-                if (IsRightNozzleTri(triIdx)) { zoneTris[21].Add(i0); zoneTris[21].Add(i1); zoneTris[21].Add(i2); continue; }
+                if (IsLeftNozzleTri(triIdx))  { AddRawZoneTri(20, i0, i1, i2, false); continue; }
+                if (IsRightNozzleTri(triIdx)) { AddRawZoneTri(21, i0, i1, i2, false); continue; }
 
                 // Extract Exact F-4E Agile Eagle Movable Leading-Edge Slats & Articulated Linkage Arms (F4SlatGeometry)
                 // and omit original flat gear-bay roof faces replaced by sculpted F4GearBayGeometry wheel-well meshes.
@@ -12623,17 +13513,91 @@ map_Kd F4E_Paintkit_Base.png
                 }
 
                 // Route built-in wing-fold rib caps & lower hinge fairings at |X| = 4.0977m cleanly to inner/outer panels
-                if (triIdx >= 13605 && triIdx <= 13610) { zoneTris[9].Add(i0);  zoneTris[9].Add(i1);  zoneTris[9].Add(i2);  zoneBodySkinFlags[9].Add(false);  continue; } // WingOuterLeft root rib
-                if (triIdx >= 14003 && triIdx <= 14008) { zoneTris[15].Add(i0); zoneTris[15].Add(i1); zoneTris[15].Add(i2); zoneBodySkinFlags[15].Add(false); continue; } // WingOuterRight root rib
-                if ((triIdx >= 6320 && triIdx <= 6326) || (triIdx >= 23788 && triIdx <= 23816)) { zoneTris[7].Add(i0);  zoneTris[7].Add(i1);  zoneTris[7].Add(i2);  zoneBodySkinFlags[7].Add(false);  continue; } // WingInnerLeft tip rib & hinge fairing
-                if ((triIdx >= 6692 && triIdx <= 6698) || (triIdx >= 23817 && triIdx <= 23845)) { zoneTris[13].Add(i0); zoneTris[13].Add(i1); zoneTris[13].Add(i2); zoneBodySkinFlags[13].Add(false); continue; } // WingInnerRight tip rib & hinge fairing
+                if (triIdx >= 13605 && triIdx <= 13610) { AddRawZoneTri(9,  i0, i1, i2, false); continue; } // WingOuterLeft root rib
+                if (triIdx >= 14003 && triIdx <= 14008) { AddRawZoneTri(15, i0, i1, i2, false); continue; } // WingOuterRight root rib
+                if ((triIdx >= 6320 && triIdx <= 6326) || (triIdx >= 23788 && triIdx <= 23816)) { AddRawZoneTri(7,  i0, i1, i2, false); continue; } // WingInnerLeft tip rib & hinge fairing
+                if ((triIdx >= 6692 && triIdx <= 6698) || (triIdx >= 23817 && triIdx <= 23845)) { AddRawZoneTri(13, i0, i1, i2, false); continue; } // WingInnerRight tip rib & hinge fairing
 
-                int zIdx = ClassifyAirframeTriangle(centroid);
-                var list = zoneTris[zIdx];
-                list.Add(i0);
-                list.Add(i1);
-                list.Add(i2);
-                zoneBodySkinFlags[zIdx].Add(triIdx < 26460);
+                bool isBodySkin = triIdx < 26460;
+                float minX = Mathf.Min(v0.x, Mathf.Min(v1.x, v2.x));
+                float maxX = Mathf.Max(v0.x, Mathf.Max(v1.x, v2.x));
+                float minY = Mathf.Min(v0.y, Mathf.Min(v1.y, v2.y));
+                float maxY = Mathf.Max(v0.y, Mathf.Max(v1.y, v2.y));
+                float minZ = Mathf.Min(v0.z, Mathf.Min(v1.z, v2.z));
+                float maxZ = Mathf.Max(v0.z, Mathf.Max(v1.z, v2.z));
+
+                // Fast-path: check if this triangle straddles ANY structural wing/fuselage/tail seam plane
+                bool crossesAny = false;
+                for (int pi = 0; pi < cutPlanesX.Length; pi++)
+                {
+                    if (minX < cutPlanesX[pi] - 1e-4f && maxX > cutPlanesX[pi] + 1e-4f) { crossesAny = true; break; }
+                }
+                if (!crossesAny && minX <= 1.28f && maxX >= -1.28f)
+                {
+                    for (int pi = 0; pi < cutPlanesZ.Length; pi++)
+                    {
+                        if (minZ < cutPlanesZ[pi] - 1e-4f && maxZ > cutPlanesZ[pi] + 1e-4f) { crossesAny = true; break; }
+                    }
+                    if (!crossesAny && minZ <= -3.75f)
+                    {
+                        for (int pi = 0; pi < cutPlanesY.Length; pi++)
+                        {
+                            if (minY < cutPlanesY[pi] - 1e-4f && maxY > cutPlanesY[pi] + 1e-4f) { crossesAny = true; break; }
+                        }
+                    }
+                }
+
+                if (!crossesAny)
+                {
+                    int zIdx = ClassifyAirframeTriangle(centroid);
+                    AddRawZoneTri(zIdx, i0, i1, i2, isBodySkin);
+                }
+                else
+                {
+                    splitBufA.Clear();
+                    var sv0 = (v0, hasNorms ? norms[i0] : Vector3.up, hasTangs ? tangs[i0] : new Vector4(1f, 0f, 0f, 1f), hasUvs ? uvs[i0] : Vector2.zero);
+                    var sv1 = (v1, hasNorms ? norms[i1] : Vector3.up, hasTangs ? tangs[i1] : new Vector4(1f, 0f, 0f, 1f), hasUvs ? uvs[i1] : Vector2.zero);
+                    var sv2 = (v2, hasNorms ? norms[i2] : Vector3.up, hasTangs ? tangs[i2] : new Vector4(1f, 0f, 0f, 1f), hasUvs ? uvs[i2] : Vector2.zero);
+                    splitBufA.Add((sv0, sv1, sv2));
+
+                    for (int pi = 0; pi < cutPlanesX.Length; pi++)
+                    {
+                        float px = cutPlanesX[pi];
+                        if (minX < px - 1e-4f && maxX > px + 1e-4f)
+                            ClipBufferByPlane(ref splitBufA, ref splitBufB, 0, px);
+                    }
+                    if (minX <= 1.28f && maxX >= -1.28f)
+                    {
+                        for (int pi = 0; pi < cutPlanesZ.Length; pi++)
+                        {
+                            float pz = cutPlanesZ[pi];
+                            if (minZ < pz - 1e-4f && maxZ > pz + 1e-4f)
+                                ClipBufferByPlane(ref splitBufA, ref splitBufB, 2, pz);
+                        }
+                        if (minZ <= -3.75f)
+                        {
+                            for (int pi = 0; pi < cutPlanesY.Length; pi++)
+                            {
+                                float py = cutPlanesY[pi];
+                                if (minY < py - 1e-4f && maxY > py + 1e-4f)
+                                    ClipBufferByPlane(ref splitBufA, ref splitBufB, 1, py);
+                            }
+                        }
+                    }
+
+                    for (int si = 0; si < splitBufA.Count; si++)
+                    {
+                        var st = splitBufA[si];
+                        if (Vector3.Cross(st.b.p - st.a.p, st.c.p - st.a.p).sqrMagnitude < 1e-10f)
+                            continue;
+                        Vector3 sc = (st.a.p + st.b.p + st.c.p) * (1f / 3f);
+                        int zIdx = ClassifyAirframeTriangle(sc);
+                        zoneSliceTris[zIdx].Add((st.a.p, st.a.n, st.a.t, st.a.u,
+                                                 st.b.p, st.b.n, st.b.t, st.b.u,
+                                                 st.c.p, st.c.n, st.c.t, st.c.u));
+                        zoneBodySkinFlags[zIdx].Add(isBodySkin);
+                    }
+                }
             }
 
             SpoilerLeftTopMesh    = BuildExtractedSubMesh("F4E_SpoilerL_Top",   spLTopTris,   PivSpoilerL);
@@ -12657,51 +13621,52 @@ map_Kd F4E_Paintkit_Base.png
             for (int z = 0; z < zoneCount; z++)
             {
                 string zName = AirframeZoneNames[z];
-                var srcTris = zoneTris[z];
+                var srcTris = zoneSliceTris[z];
                 if (srcTris.Count == 0) continue;
 
-                var remap = new Dictionary<int, int>(srcTris.Count / 2);
-                var zVerts = new List<Vector3>(srcTris.Count / 2);
-                var zNorms = new List<Vector3>(srcTris.Count / 2);
-                var zTangs = new List<Vector4>(srcTris.Count / 2);
-                var zUvs   = new List<Vector2>(srcTris.Count / 2);
-                var zOutTris = new List<int>(srcTris.Count);
+                var vMap = new Dictionary<(long, long), int>(srcTris.Count * 2);
+                var zVerts = new List<Vector3>(srcTris.Count * 2);
+                var zNorms = new List<Vector3>(srcTris.Count * 2);
+                var zTangs = new List<Vector4>(srcTris.Count * 2);
+                var zUvs   = new List<Vector2>(srcTris.Count * 2);
+                var zOutTris = new List<int>(srcTris.Count * 3);
 
-                for (int k = 0; k < srcTris.Count; k += 3)
+                int AddZoneVertex(Vector3 v, Vector3 n, Vector4 tg, Vector2 uv)
                 {
-                    int i0 = srcTris[k];
-                    int i1 = srcTris[k + 1];
-                    int i2 = srcTris[k + 2];
-                    Vector3 v0 = verts[i0], v1 = verts[i1], v2 = verts[i2];
-
-                    int[] triIndices = { i0, i1, i2 };
-                    for (int m = 0; m < 3; m++)
+                    if (zName == "CockpitFwd" &&
+                        Mathf.Abs(v.x) <= 0.148f && v.y >= 1.125f && v.y <= 1.210f &&
+                        v.z >= 5.28f && v.z <= 5.35f &&
+                        uv.x >= 0.86f && uv.x <= 0.91f && uv.y >= 0.54f && uv.y <= 0.59f)
                     {
-                        int oldIdx = triIndices[m];
-                        if (!remap.TryGetValue(oldIdx, out int newIdx))
-                        {
-                            newIdx = zVerts.Count;
-                            remap[oldIdx] = newIdx;
-                            Vector3 v = verts[oldIdx];
-                            zVerts.Add(v);
-                            if (hasNorms) zNorms.Add(norms[oldIdx]);
-                            if (hasTangs) zTangs.Add(tangs[oldIdx]);
-                            if (hasUvs)
-                            {
-                                Vector2 uv = uvs[oldIdx];
-                                // Remove the blurry white stain on the front face of the white gunsight box below the HUD
-                                if (zName == "CockpitFwd" &&
-                                    Mathf.Abs(v.x) <= 0.148f && v.y >= 1.125f && v.y <= 1.210f &&
-                                    v.z >= 5.28f && v.z <= 5.35f &&
-                                    uv.x >= 0.86f && uv.x <= 0.91f && uv.y >= 0.54f && uv.y <= 0.59f)
-                                {
-                                    uv = new Vector2(0.866f, 0.564f);
-                                }
-                                zUvs.Add(uv);
-                            }
-                        }
-                        zOutTris.Add(newIdx);
+                        uv = new Vector2(0.866f, 0.564f);
                     }
+                    long pk = (((long)Mathf.RoundToInt(v.x * 2000f) & 0xFFFFFL) << 40)
+                            | (((long)Mathf.RoundToInt(v.y * 2000f) & 0xFFFFFL) << 20)
+                            |  ((long)Mathf.RoundToInt(v.z * 2000f) & 0xFFFFFL);
+                    long nk = (((long)Mathf.RoundToInt(uv.x * 10000f) & 0xFFFFL) << 48)
+                            | (((long)Mathf.RoundToInt(uv.y * 10000f) & 0xFFFFL) << 32)
+                            | (((long)Mathf.RoundToInt(n.x * 100f)    & 0xFFL)   << 16)
+                            | (((long)Mathf.RoundToInt(n.y * 100f)    & 0xFFL)   << 8)
+                            |  ((long)Mathf.RoundToInt(n.z * 100f)    & 0xFFL);
+                    var key = (pk, nk);
+                    if (!vMap.TryGetValue(key, out int idx))
+                    {
+                        idx = zVerts.Count;
+                        vMap[key] = idx;
+                        zVerts.Add(v);
+                        if (hasNorms) zNorms.Add(n);
+                        if (hasTangs) zTangs.Add(tg);
+                        if (hasUvs)   zUvs.Add(uv);
+                    }
+                    return idx;
+                }
+
+                for (int k = 0; k < srcTris.Count; k++)
+                {
+                    var st = srcTris[k];
+                    zOutTris.Add(AddZoneVertex(st.p0, st.n0, st.t0, st.u0));
+                    zOutTris.Add(AddZoneVertex(st.p1, st.n1, st.t1, st.u1));
+                    zOutTris.Add(AddZoneVertex(st.p2, st.n2, st.t2, st.u2));
                 }
 
                 CarveBellyAuxDoorsFromZone(zName, zVerts, zNorms, zTangs, zUvs, zOutTris, hasNorms, hasTangs, hasUvs);
@@ -14579,6 +15544,13 @@ map_Kd F4E_Paintkit_Base.png
                     // Main titanium engine bay firewall bulkhead
                     b.AxisBox(localCenter, size, uvSparWeb);
 
+                    if (anatomy == BreakAnatomyType.SingleJ79Engine && sideSign != 0)
+                    {
+                        // Upper dorsal spine firewall extension sealing the full aft fuselage cross-section at Z=-2.60
+                        b.AxisBox(new Vector3(sideSign * 0.24f, 1.06f, localCenter.z), new Vector3(0.40f, 0.66f, size.z), uvSparWeb);
+                        b.AxisBox(new Vector3(sideSign * 0.06f, 0.66f, localCenter.z - 0.18f * dirSign), new Vector3(0.06f, 1.48f, 0.42f), uvTiFlange);
+                    }
+
                     // Central titanium keel firewall web between left & right J79 engine bays
                     if (anatomy == BreakAnatomyType.TwinJ79Fuselage)
                     {
@@ -14591,10 +15563,11 @@ map_Kd F4E_Paintkit_Base.png
                     int endSide   = (sideSign < 0) ? -1 : (sideSign > 0 ? 1 :  1);
                     for (int s = startSide; s <= endSide; s += 2)
                     {
-                        float ex = (anatomy == BreakAnatomyType.TwinJ79Fuselage) ? (s * 0.46f) : localCenter.x;
-                        float ey = (anatomy == BreakAnatomyType.AfterburnerNozzle) ? localCenter.y : -0.02f;
-                        float barrelLen = (anatomy == BreakAnatomyType.AfterburnerNozzle) ? 0.95f : 1.75f;
-                        float radius    = (anatomy == BreakAnatomyType.AfterburnerNozzle) ? 0.31f : 0.30f;
+                        // Align J79 core onto exact real engine centerline (±0.648, 0.185) for SingleJ79 / Nozzle breaks
+                        float ex = (anatomy == BreakAnatomyType.TwinJ79Fuselage) ? (s * 0.48f) : (s * 0.648f);
+                        float ey = (anatomy == BreakAnatomyType.TwinJ79Fuselage) ? 0.18f : 0.185f;
+                        float barrelLen = (anatomy == BreakAnatomyType.AfterburnerNozzle) ? 0.92f : 1.72f;
+                        float radius    = (anatomy == BreakAnatomyType.AfterburnerNozzle) ? 0.31f : 0.31f;
 
                         // Main J79-GE-17A 17-stage compressor / combustor / turbine barrel
                         Rect barrelUv = (anatomy == BreakAnatomyType.AfterburnerNozzle) ? uvJ79Hot : uvJ79Cold;
@@ -15066,8 +16039,10 @@ map_Kd F4E_Paintkit_Base.png
             }
 
             partVulcanChin = ByName("fuselage_F") ?? partNose ?? partCockpit;
-            partWingRootL  = ByName("wingRoot_L") ?? partWingInnerL ?? partCenterFuselage;
-            partWingRootR  = ByName("wingRoot_R") ?? partWingInnerR ?? partCenterFuselage;
+            // Bind main wing roots to donor Ifrit's true main wing-root/gearbay structure (gearbay_L/R at Z=-0.77,
+            // parent of wing1_L/R & gear_L/R), NOT Ifrit's forward intake strake wingRoot_L/R on fuselage_F (Z=+2.19)!
+            partWingRootL  = ByName("gearbay_L") ?? partWingInnerL ?? partCenterFuselage;
+            partWingRootR  = ByName("gearbay_R") ?? partWingInnerR ?? partCenterFuselage;
             partSlatInnerL = ByName("wing1_FL")   ?? partWingInnerL;
             partSlatInnerR = ByName("wing1_FR")   ?? partWingInnerR;
             partSlatOuterL = ByName("wing2_FL")   ?? partWingOuterL;
@@ -15077,7 +16052,8 @@ map_Kd F4E_Paintkit_Base.png
             partNozzleL    = ByName("nozzle_L")   ?? partEngineL;
             partNozzleR    = ByName("nozzle_R")   ?? partEngineR;
             partTailCone   = ByName("fuselage_R") ?? partEngineL;
-            partTailFinCap = ByName("tail_L")     ?? partTailFin;
+            // Bind TailFinCap to the single centerline vertical stabilizer (not donor Ifrit's canted tail_L on engine_L)
+            partTailFinCap = partTailFin;
         }
 
         /// <summary>
@@ -15167,6 +16143,8 @@ map_Kd F4E_Paintkit_Base.png
                 node.isCockpitZone = (nm == "F4E_Zone_CockpitFwd");
                 node.isCanopyGlass = (nm == "F4E_Canopy_Visual" || nm == "F4E_CanopyFixed_Visual" || nm == "F4E_CanopyFront_Glass" || nm == "F4E_CanopyRear_Glass" || nm == "F4E_CanopyHud_Glass" || nm == "F4E_GearLampGlass");
                 node.isLandingGear = nm.StartsWith("F4E_Gear", StringComparison.Ordinal) || nm.StartsWith("F4E_Wheel", StringComparison.Ordinal);
+                node.isGearChildAttachment = (nm == "F4E_WheelNose" || nm == "F4E_WheelMainL" || nm == "F4E_WheelMainR" ||
+                                              nm == "F4E_GearLegDoorL" || nm == "F4E_GearLegDoorR" || nm == "F4E_GearLampGlass");
 
                 var s1Tr = node.transform.Find("F4E_DmgStage1");
                 if (s1Tr != null) node.damageStage1Overlay = s1Tr.gameObject;
@@ -15182,27 +16160,34 @@ map_Kd F4E_Paintkit_Base.png
                     case "F4E_Zone_IntakeLeft":     node.linkedPart = partIntakeL;        node.parentStructuralPart = partCenterFuselage; break;
                     case "F4E_Zone_IntakeRight":    node.linkedPart = partIntakeR;        node.parentStructuralPart = partCenterFuselage; break;
                     case "F4E_Zone_CenterFuselage": node.linkedPart = partCenterFuselage; node.parentStructuralPart = null;               break;
-                    case "F4E_Zone_WingRootLeft":   node.linkedPart = partWingRootL;      node.parentStructuralPart = partVulcanChin;     break;
-                    case "F4E_Zone_WingInnerLeft":  node.linkedPart = partWingInnerL;     node.parentStructuralPart = partCenterFuselage; break;
+                    case "F4E_Zone_WingRootLeft":   node.linkedPart = partWingRootL;      node.parentStructuralPart = partCenterFuselage; break;
+                    case "F4E_Zone_WingInnerLeft":  node.linkedPart = partWingInnerL;     node.parentStructuralPart = partWingRootL;      break;
                     case "F4E_Zone_SlatInnerLeft":  node.linkedPart = partSlatInnerL;     node.parentStructuralPart = partWingInnerL;     break;
                     case "F4E_Zone_WingOuterLeft":  node.linkedPart = partWingOuterL;     node.parentStructuralPart = partWingInnerL;     break;
                     case "F4E_Zone_SlatOuterLeft":  node.linkedPart = partSlatOuterL;     node.parentStructuralPart = partWingOuterL;     break;
                     case "F4E_Zone_WingTipLeft":    node.linkedPart = partWingTipL;       node.parentStructuralPart = partWingOuterL;     break;
-                    case "F4E_Zone_WingRootRight":  node.linkedPart = partWingRootR;      node.parentStructuralPart = partVulcanChin;     break;
-                    case "F4E_Zone_WingInnerRight": node.linkedPart = partWingInnerR;     node.parentStructuralPart = partCenterFuselage; break;
+                    case "F4E_Zone_WingRootRight":  node.linkedPart = partWingRootR;      node.parentStructuralPart = partCenterFuselage; break;
+                    case "F4E_Zone_WingInnerRight": node.linkedPart = partWingInnerR;     node.parentStructuralPart = partWingRootR;      break;
                     case "F4E_Zone_SlatInnerRight": node.linkedPart = partSlatInnerR;     node.parentStructuralPart = partWingInnerR;     break;
                     case "F4E_Zone_WingOuterRight": node.linkedPart = partWingOuterR;     node.parentStructuralPart = partWingInnerR;     break;
                     case "F4E_Zone_SlatOuterRight": node.linkedPart = partSlatOuterR;     node.parentStructuralPart = partWingOuterR;     break;
                     case "F4E_Slat_MainLeft":
                     case "F4E_Slat_LinkLeft0":
                     case "F4E_Slat_LinkLeft1":
-                    case "F4E_Slat_LinkLeft2":      node.linkedPart = partWingInnerL;     node.parentStructuralPart = partWingInnerL;     break;
+                    case "F4E_Slat_LinkLeft2":      node.linkedPart = partWingInnerL;     node.parentStructuralPart = partWingRootL;      break;
                     case "F4E_Slat_MainRight":
                     case "F4E_Slat_LinkRight0":
                     case "F4E_Slat_LinkRight1":
-                    case "F4E_Slat_LinkRight2":     node.linkedPart = partWingInnerR;     node.parentStructuralPart = partWingInnerR;     break;
-                    case "F4E_Slat_OuterLeft":      node.linkedPart = partWingOuterL;     node.parentStructuralPart = partWingOuterL;     break;
-                    case "F4E_Slat_OuterRight":     node.linkedPart = partWingOuterR;     node.parentStructuralPart = partWingOuterR;     break;
+                    case "F4E_Slat_LinkRight2":     node.linkedPart = partWingInnerR;     node.parentStructuralPart = partWingRootR;      break;
+                    case "F4E_Slat_OuterLeft":      node.linkedPart = partWingOuterL;     node.parentStructuralPart = partWingInnerL;     break;
+                    case "F4E_Slat_OuterRight":     node.linkedPart = partWingOuterR;     node.parentStructuralPart = partWingInnerR;     break;
+                    case "F4E_Pylon_Centerline":    node.linkedPart = partCenterFuselage; node.parentStructuralPart = null;               break;
+                    case "F4E_Pylon_Inner_L":
+                    case "F4E_Pylon_Heater_L":      node.linkedPart = partWingRootL;      node.parentStructuralPart = partCenterFuselage; break;
+                    case "F4E_Pylon_Inner_R":
+                    case "F4E_Pylon_Heater_R":      node.linkedPart = partWingRootR;      node.parentStructuralPart = partCenterFuselage; break;
+                    case "F4E_Pylon_Outer_L":       node.linkedPart = partWingInnerL;     node.parentStructuralPart = partWingRootL;      break;
+                    case "F4E_Pylon_Outer_R":       node.linkedPart = partWingInnerR;     node.parentStructuralPart = partWingRootR;      break;
                     case "F4E_Zone_WingTipRight":   node.linkedPart = partWingTipR;       node.parentStructuralPart = partWingOuterR;     break;
                     case "F4E_Zone_EngineAftLeft":  node.linkedPart = partEngineL;        node.parentStructuralPart = partTailCone;       break;
                     case "F4E_Zone_EngineAftRight": node.linkedPart = partEngineR;        node.parentStructuralPart = partTailCone;       break;
@@ -15484,14 +16469,14 @@ map_Kd F4E_Paintkit_Base.png
                     case "IntakeLeft":     return (partIntakeL, partCenterFuselage);
                     case "IntakeRight":    return (partIntakeR, partCenterFuselage);
                     case "CenterFuselage": return (partCenterFuselage, null);
-                    case "WingRootLeft":   return (partWingRootL, partVulcanChin);
-                    case "WingInnerLeft":  return (partWingInnerL, partCenterFuselage);
+                    case "WingRootLeft":   return (partWingRootL, partCenterFuselage);
+                    case "WingInnerLeft":  return (partWingInnerL, partWingRootL);
                     case "SlatInnerLeft":  return (partSlatInnerL, partWingInnerL);
                     case "WingOuterLeft":  return (partWingOuterL, partWingInnerL);
                     case "SlatOuterLeft":  return (partSlatOuterL, partWingOuterL);
                     case "WingTipLeft":    return (partWingTipL, partWingOuterL);
-                    case "WingRootRight":  return (partWingRootR, partVulcanChin);
-                    case "WingInnerRight": return (partWingInnerR, partCenterFuselage);
+                    case "WingRootRight":  return (partWingRootR, partCenterFuselage);
+                    case "WingInnerRight": return (partWingInnerR, partWingRootR);
                     case "SlatInnerRight": return (partSlatInnerR, partWingInnerR);
                     case "WingOuterRight": return (partWingOuterR, partWingInnerR);
                     case "SlatOuterRight": return (partSlatOuterR, partWingOuterR);
@@ -15555,8 +16540,8 @@ map_Kd F4E_Paintkit_Base.png
             AddDetachablePylon("F4E_Pylon_Inner_R",    PylonInnerRightMesh,  partWingRootR,      partCenterFuselage);
             AddDetachablePylon("F4E_Pylon_Heater_L",   PylonHeaterLeftMesh,  partWingRootL,      partCenterFuselage);
             AddDetachablePylon("F4E_Pylon_Heater_R",   PylonHeaterRightMesh, partWingRootR,      partCenterFuselage);
-            AddDetachablePylon("F4E_Pylon_Outer_L",    PylonOuterLeftMesh,   partWingInnerL,     partCenterFuselage);
-            AddDetachablePylon("F4E_Pylon_Outer_R",    PylonOuterRightMesh,  partWingInnerR,     partCenterFuselage);
+            AddDetachablePylon("F4E_Pylon_Outer_L",    PylonOuterLeftMesh,   partWingInnerL,     partWingRootL);
+            AddDetachablePylon("F4E_Pylon_Outer_R",    PylonOuterRightMesh,  partWingInnerR,     partWingRootR);
 
             // 2. Canopy System: Fixed Windshield/Arch + Articulated Front Pilot & Rear WSO Canopies
             EnsureCanopyGlassMeshes();
@@ -16010,18 +16995,19 @@ map_Kd F4E_Paintkit_Base.png
             }
 
             // Wing Root, Inner Wing, Leading-Edge Slats, Wing Fold & Wingtip Fracture Planes
-            AttachBreakPair("CenterFuselage", "WingRootLeft",   "F4E_BreakCap_WingRootL",  "F4E_BreakCap_WingRootL_Self",  new Vector3(-1.28f, -0.05f, -1.25f), new Vector3(0.06f, 0.22f, 2.40f), BreakAnatomyType.WingStructure, -1);
-            AttachBreakPair("CenterFuselage", "WingRootRight",  "F4E_BreakCap_WingRootR",  "F4E_BreakCap_WingRootR_Self",  new Vector3( 1.28f, -0.05f, -1.25f), new Vector3(0.06f, 0.22f, 2.40f), BreakAnatomyType.WingStructure,  1);
-            AttachBreakPair("WingRootLeft",   "WingInnerLeft",  "F4E_BreakCap_WingMidL",   "F4E_BreakCap_WingMidL_Self",   new Vector3(-2.15f, -0.04f, -0.85f), new Vector3(0.05f, 0.16f, 2.10f), BreakAnatomyType.WingStructure, -1);
-            AttachBreakPair("WingRootRight",  "WingInnerRight", "F4E_BreakCap_WingMidR",   "F4E_BreakCap_WingMidR_Self",   new Vector3( 2.15f, -0.04f, -0.85f), new Vector3(0.05f, 0.16f, 2.10f), BreakAnatomyType.WingStructure,  1);
+            // Sized to exact plane-sliced airfoil cross-sections at X = ±1.28, ±2.15, ±4.098, ±5.05m
+            AttachBreakPair("CenterFuselage", "WingRootLeft",   "F4E_BreakCap_WingRootL",  "F4E_BreakCap_WingRootL_Self",  new Vector3(-1.28f, -0.02f, -0.85f), new Vector3(0.06f, 0.24f, 2.70f), BreakAnatomyType.WingStructure, -1);
+            AttachBreakPair("CenterFuselage", "WingRootRight",  "F4E_BreakCap_WingRootR",  "F4E_BreakCap_WingRootR_Self",  new Vector3( 1.28f, -0.02f, -0.85f), new Vector3(0.06f, 0.24f, 2.70f), BreakAnatomyType.WingStructure,  1);
+            AttachBreakPair("WingRootLeft",   "WingInnerLeft",  "F4E_BreakCap_WingMidL",   "F4E_BreakCap_WingMidL_Self",   new Vector3(-2.15f, -0.03f, -0.65f), new Vector3(0.05f, 0.18f, 2.45f), BreakAnatomyType.WingStructure, -1);
+            AttachBreakPair("WingRootRight",  "WingInnerRight", "F4E_BreakCap_WingMidR",   "F4E_BreakCap_WingMidR_Self",   new Vector3( 2.15f, -0.03f, -0.65f), new Vector3(0.05f, 0.18f, 2.45f), BreakAnatomyType.WingStructure,  1);
             AttachBreakPair("WingInnerLeft",  "SlatInnerLeft",  "F4E_BreakCap_SlatInL",    "F4E_BreakCap_SlatInL_Self",    new Vector3(-2.95f, -0.01f,  0.15f), new Vector3(0.04f, 0.08f, 1.35f), BreakAnatomyType.SlatStructure, -1);
             AttachBreakPair("WingInnerRight", "SlatInnerRight", "F4E_BreakCap_SlatInR",    "F4E_BreakCap_SlatInR_Self",    new Vector3( 2.95f, -0.01f,  0.15f), new Vector3(0.04f, 0.08f, 1.35f), BreakAnatomyType.SlatStructure,  1);
-            AttachBreakPair("WingInnerLeft",  "WingOuterLeft",  "F4E_BreakCap_WingFoldL",  "F4E_BreakCap_WingFoldL_Self",  new Vector3(-4.0977f, 0.015f, -2.20f), new Vector3(0.05f, 0.115f, 3.65f), BreakAnatomyType.WingStructure, -1);
-            AttachBreakPair("WingInnerRight", "WingOuterRight", "F4E_BreakCap_WingFoldR",  "F4E_BreakCap_WingFoldR_Self",  new Vector3( 4.0977f, 0.015f, -2.20f), new Vector3(0.05f, 0.115f, 3.65f), BreakAnatomyType.WingStructure,  1);
+            AttachBreakPair("WingInnerLeft",  "WingOuterLeft",  "F4E_BreakCap_WingFoldL",  "F4E_BreakCap_WingFoldL_Self",  new Vector3(-4.0977f, 0.04f, -2.20f), new Vector3(0.05f, 0.12f, 2.90f), BreakAnatomyType.WingStructure, -1);
+            AttachBreakPair("WingInnerRight", "WingOuterRight", "F4E_BreakCap_WingFoldR",  "F4E_BreakCap_WingFoldR_Self",  new Vector3( 4.0977f, 0.04f, -2.20f), new Vector3(0.05f, 0.12f, 2.90f), BreakAnatomyType.WingStructure,  1);
             AttachBreakPair("WingOuterLeft",  "SlatOuterLeft",  "F4E_BreakCap_SlatOutL",   "F4E_BreakCap_SlatOutL_Self",   new Vector3(-4.42f,  0.11f, -1.55f), new Vector3(0.04f, 0.07f, 1.05f), BreakAnatomyType.SlatStructure, -1);
             AttachBreakPair("WingOuterRight", "SlatOuterRight", "F4E_BreakCap_SlatOutR",   "F4E_BreakCap_SlatOutR_Self",   new Vector3( 4.42f,  0.11f, -1.55f), new Vector3(0.04f, 0.07f, 1.05f), BreakAnatomyType.SlatStructure,  1);
-            AttachBreakPair("WingOuterLeft",  "WingTipLeft",    "F4E_BreakCap_WingTipL",   "F4E_BreakCap_WingTipL_Self",   new Vector3(-5.05f,  0.22f, -2.42f), new Vector3(0.04f, 0.07f, 0.78f), BreakAnatomyType.WingStructure, -1);
-            AttachBreakPair("WingOuterRight", "WingTipRight",   "F4E_BreakCap_WingTipR",   "F4E_BreakCap_WingTipR_Self",   new Vector3( 5.05f,  0.22f, -2.42f), new Vector3(0.04f, 0.07f, 0.78f), BreakAnatomyType.WingStructure,  1);
+            AttachBreakPair("WingOuterLeft",  "WingTipLeft",    "F4E_BreakCap_WingTipL",   "F4E_BreakCap_WingTipL_Self",   new Vector3(-5.05f,  0.23f, -2.28f), new Vector3(0.04f, 0.075f, 0.65f), BreakAnatomyType.WingStructure, -1);
+            AttachBreakPair("WingOuterRight", "WingTipRight",   "F4E_BreakCap_WingTipR",   "F4E_BreakCap_WingTipR_Self",   new Vector3( 5.05f,  0.23f, -2.28f), new Vector3(0.04f, 0.075f, 0.65f), BreakAnatomyType.WingStructure,  1);
 
             // Nose Radome (AN/APQ-120 Radar), M61A1 Vulcan Chin Pod, Intakes, Center Fuselage, Twin J79 Engine Bays, Nozzles & Tail Fin
             AttachBreakPair("CockpitFwd",     "NoseRadome",     "F4E_BreakCap_Nose",        "F4E_BreakCap_Nose_Self",        new Vector3( 0.00f,  0.12f,  8.05f), new Vector3(0.68f, 0.64f, 0.06f), BreakAnatomyType.NoseRadar,         0);
@@ -16029,10 +17015,10 @@ map_Kd F4E_Paintkit_Base.png
             AttachBreakPair("WingRootLeft",   "IntakeLeft",     "F4E_BreakCap_IntakeL",     "F4E_BreakCap_IntakeL_Self",     new Vector3(-0.84f,  0.10f,  0.65f), new Vector3(0.52f, 0.72f, 0.08f), BreakAnatomyType.IntakeDuct,       -1);
             AttachBreakPair("WingRootRight",  "IntakeRight",    "F4E_BreakCap_IntakeR",     "F4E_BreakCap_IntakeR_Self",     new Vector3( 0.84f,  0.10f,  0.65f), new Vector3(0.52f, 0.72f, 0.08f), BreakAnatomyType.IntakeDuct,        1);
             AttachBreakPair("CockpitFwd",     "CenterFuselage", "F4E_BreakCap_FwdFuselage", "F4E_BreakCap_CenterFwd_Self",   new Vector3( 0.00f,  0.05f,  1.35f), new Vector3(1.12f, 0.84f, 0.08f), BreakAnatomyType.TwinJ79Fuselage,   0);
-            AttachBreakPair("CenterFuselage", "EngineAftLeft",  "F4E_BreakCap_AftEngineL",  "F4E_BreakCap_AftEngineL_Self",  new Vector3(-0.46f,  0.02f, -2.60f), new Vector3(0.65f, 0.72f, 0.08f), BreakAnatomyType.SingleJ79Engine,  -1);
-            AttachBreakPair("CenterFuselage", "EngineAftRight", "F4E_BreakCap_AftEngineR",  "F4E_BreakCap_AftEngineR_Self",  new Vector3( 0.46f,  0.02f, -2.60f), new Vector3(0.65f, 0.72f, 0.08f), BreakAnatomyType.SingleJ79Engine,   1);
-            AttachBreakPair("EngineAftLeft",  "NozzleLeft",     "F4E_BreakCap_NozzleL",     "F4E_BreakCap_NozzleL_Self",     new Vector3(-0.46f, -0.02f, -5.05f), new Vector3(0.62f, 0.62f, 0.06f), BreakAnatomyType.AfterburnerNozzle, -1);
-            AttachBreakPair("EngineAftRight", "NozzleRight",    "F4E_BreakCap_NozzleR",     "F4E_BreakCap_NozzleR_Self",     new Vector3( 0.46f, -0.02f, -5.05f), new Vector3(0.62f, 0.62f, 0.06f), BreakAnatomyType.AfterburnerNozzle,  1);
+            AttachBreakPair("CenterFuselage", "EngineAftLeft",  "F4E_BreakCap_AftEngineL",  "F4E_BreakCap_AftEngineL_Self",  new Vector3(-0.46f,  0.34f, -2.60f), new Vector3(0.84f, 0.96f, 0.08f), BreakAnatomyType.SingleJ79Engine,  -1);
+            AttachBreakPair("CenterFuselage", "EngineAftRight", "F4E_BreakCap_AftEngineR",  "F4E_BreakCap_AftEngineR_Self",  new Vector3( 0.46f,  0.34f, -2.60f), new Vector3(0.84f, 0.96f, 0.08f), BreakAnatomyType.SingleJ79Engine,   1);
+            AttachBreakPair("EngineAftLeft",  "NozzleLeft",     "F4E_BreakCap_NozzleL",     "F4E_BreakCap_NozzleL_Self",     new Vector3(-0.648f, 0.185f, -4.74f), new Vector3(0.64f, 0.64f, 0.06f), BreakAnatomyType.AfterburnerNozzle, -1);
+            AttachBreakPair("EngineAftRight", "NozzleRight",    "F4E_BreakCap_NozzleR",     "F4E_BreakCap_NozzleR_Self",     new Vector3( 0.648f, 0.185f, -4.74f), new Vector3(0.64f, 0.64f, 0.06f), BreakAnatomyType.AfterburnerNozzle,  1);
             AttachBreakPair("CenterFuselage", "TailConeAft",    "F4E_BreakCap_TailCone",    "F4E_BreakCap_TailCone_Self",    new Vector3( 0.00f,  0.30f, -2.58f), new Vector3(0.95f, 0.72f, 0.08f), BreakAnatomyType.TailConeStructure,  0);
             AttachBreakPair("TailConeAft",    "TailFin",        "F4E_BreakCap_TailFin",     "F4E_BreakCap_TailFin_Self",     new Vector3( 0.00f,  1.22f, -6.10f), new Vector3(0.14f, 0.06f, 1.90f), BreakAnatomyType.TailFinTorqueBox,   1);
             AttachBreakPair("TailFin",        "TailFinCap",     "F4E_BreakCap_TailFinCap",  "F4E_BreakCap_TailFinCap_Self",  new Vector3( 0.00f,  2.65f, -7.25f), new Vector3(0.08f, 0.05f, 1.05f), BreakAnatomyType.TailFinTorqueBox,   1);
@@ -16696,6 +17682,7 @@ map_Kd F4E_Paintkit_Base.png
             try
             {
                 bool isPaveSpikePod = __result != null && __result.name != null && __result.name.IndexOf("PaveSpike", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isF4GChinJammer = __result != null && __result.name != null && __result.name.IndexOf("F4G_APR38", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isSparrowBay = __instance != null && __instance.transform != null &&
                                     __instance.transform.name.IndexOf("Sparrow Belly Recesses", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isHeaterRail = __instance != null && __instance.transform != null &&
@@ -16703,6 +17690,19 @@ map_Kd F4E_Paintkit_Base.png
 
                 if (__result != null)
                 {
+                    if (isF4GChinJammer)
+                    {
+                        // Internal F-4G AN/APR-38 chin bay suite: keep JammingPod active while hiding all external donor pod meshes
+                        if (!__result.activeSelf) __result.SetActive(true);
+                        foreach (var r in __result.GetComponentsInChildren<Renderer>(true))
+                        {
+                            if (r == null) continue;
+                            bool keepVisible = r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer;
+                            r.enabled = keepVisible;
+                            r.forceRenderingOff = !keepVisible;
+                        }
+                        return;
+                    }
                     if (isPaveSpikePod)
                     {
                         // Authentic asymmetric F-4E mounting: AN/ASQ-153 Pave Spike occupies ONLY the Forward-Left Sparrow recess (_0)!
@@ -17564,6 +18564,12 @@ map_Kd F4E_Paintkit_Base.png
             try
             {
                 if (__instance == null) return;
+                if (F4WsoVoiceController.HasRecentLocalMissileActivity && __instance.parentUnit != null)
+                {
+                    float hitTotal = netPierceDamage + netBlastDamage + netFireDamage + netImpactDamage;
+                    if (hitTotal > 0.05f)
+                        F4WsoVoiceController.NotifyClientUnitDamaged(__instance.parentUnit, hitTotal);
+                }
                 Aircraft ac = __instance.parentUnit as Aircraft;
                 if (ac == null || !F4Loader.IsF4Aircraft(ac)) return;
 
@@ -17627,7 +18633,7 @@ map_Kd F4E_Paintkit_Base.png
                 var dmgCtrl = ac.GetComponent<F4CockpitDamageController>();
                 dmgCtrl?.NotifyDamageHit(__instance, netTotal, netPierceDamage, netBlastDamage, isPilotHit: false);
                 var wsoCtrl = ac.GetComponent<F4WsoVoiceController>();
-                wsoCtrl?.NotifyDamageHit(__instance, netTotal, netFireDamage);
+                wsoCtrl?.NotifyDamageHit(__instance, netTotal, netFireDamage, isPilotHit: false, isFrontPilotHit: false, impactDamage: netImpactDamage);
                 F4CockpitCassetteController.FindOn(ac)?.NotifyDamageHit(
                     __instance, netTotal, netPierceDamage + netBlastDamage + netFireDamage, netImpactDamage, isPilotHit: false, spawnImmune: spawnImmune);
             }
@@ -18124,15 +19130,36 @@ map_Kd F4E_Paintkit_Base.png
                     var set = sets[i];
                     if (set == null || weapons[i] == null) continue;
 
-                    // Strip any legacy saved AGM-68 / non-heater store from Heater Pylons
-                    if (set.name != null && set.name.IndexOf("Heater", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                        !F4Loader.IsHeaterPylonMount(weapons[i]))
+                    // Strip any legacy saved invalid stores per station rules (e.g. AGM-68/ARAD on Center/Outer, 2x ARAD, non-heater on Heater)
+                    if (set.name != null)
                     {
-                        weapons[i] = null;
-                        continue;
+                        if (set.name.IndexOf("Heater", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                            !F4Loader.IsHeaterPylonMount(weapons[i]))
+                        {
+                            weapons[i] = null;
+                            continue;
+                        }
+                        if (set.name.IndexOf("Centerline", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                            !F4Loader.IsCenterlineMount(weapons[i]))
+                        {
+                            weapons[i] = null;
+                            continue;
+                        }
+                        if (set.name.IndexOf("Inner Wing", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                            !F4Loader.IsInnerWingMount(weapons[i]))
+                        {
+                            weapons[i] = null;
+                            continue;
+                        }
+                        if (set.name.IndexOf("Outer Wing", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                            !F4Loader.IsOuterWingMount(weapons[i]))
+                        {
+                            weapons[i] = null;
+                            continue;
+                        }
                     }
 
-                    // Enforce precludingHardpointSets (Heater Pylons unusable whenever Inner/Middle Wing Pylons have a store)
+                    // Enforce any configured precludingHardpointSets on saved/applied loadouts
                     if (set.precludingHardpointSets != null && set.precludingHardpointSets.Count > 0 &&
                         set.BlockedByOtherHardpoint(ac.loadout))
                     {
@@ -19227,7 +20254,7 @@ map_Kd F4E_Paintkit_Base.png
                 tInstance.Field("adjustedLandingSpeed").SetValue(adjustedLandingSpeed);
                 tInstance.Field("hasTailHook").SetValue(true);
 
-                float preferredMinRunway = aircraftParams != null ? Mathf.Max(800f, aircraftParams.takeoffDistance) : 1100f;
+                float preferredMinRunway = aircraftParams != null ? Mathf.Max(1100f, aircraftParams.takeoffDistance) : 1100f;
                 RunwayQuery query = default;
                 query.RunwayType = RunwayQueryType.Landing;
                 query.MinSize = preferredMinRunway;
@@ -19778,15 +20805,18 @@ map_Kd F4E_Paintkit_Base.png
         public F4DamageNode stubZoneNode;
         public bool isCanopyGlass;
         public bool isLandingGear;
+        public bool isGearChildAttachment;
         public bool isCockpitZone;
 
         [NonSerialized] public bool hasDetachedVisual;
         [NonSerialized] public bool isFragmentedVisual;
         [NonSerialized] public bool hasDetachedIntoDebrisClone;
         [NonSerialized] public GameObject internalBayObj;
+        [NonSerialized] private Renderer[] internalBayRenderers;
         [NonSerialized] private ZoneBreachVariantSet zoneVariants;
         [NonSerialized] private GameObject breachEdgeObj;
         [NonSerialized] private MeshFilter breachEdgeMf;
+        [NonSerialized] private Renderer breachEdgeRenderer;
         [NonSerialized] private int currentBreachStage = 0;
         [NonSerialized] private GameObject zoneSmokeObj;
         [NonSerialized] private GameObject spawnedDebrisClone;
@@ -19840,6 +20870,7 @@ map_Kd F4E_Paintkit_Base.png
             if (cachedMeshFilter == null)
                 cachedMeshFilter = GetComponent<MeshFilter>();
             internalBayObj = transform.Find("F4E_InternalBay")?.gameObject;
+            internalBayRenderers = internalBayObj != null ? internalBayObj.GetComponentsInChildren<Renderer>(true) : null;
             zoneVariants = (!isCanopyGlass && !isLandingGear) ? F4AirframeBreachCache.GetVariants(gameObject.name) : null;
 
             if (zoneVariants != null)
@@ -19849,6 +20880,7 @@ map_Kd F4E_Paintkit_Base.png
                 {
                     breachEdgeObj = existingEdge.gameObject;
                     breachEdgeMf = breachEdgeObj.GetComponent<MeshFilter>();
+                    breachEdgeRenderer = breachEdgeObj.GetComponent<Renderer>();
                 }
                 else
                 {
@@ -19862,6 +20894,7 @@ map_Kd F4E_Paintkit_Base.png
                     edgeMr.sharedMaterial = F4Loader.GetOrCreateBulkheadMaterial();
                     edgeMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                     edgeMr.receiveShadows = true;
+                    breachEdgeRenderer = edgeMr;
                     breachEdgeObj.SetActive(false);
                 }
             }
@@ -19947,6 +20980,28 @@ map_Kd F4E_Paintkit_Base.png
             if (spoilerUnderL != null) spoilerUnderL.gameObject.SetActive(visible);
             var spoilerUnderR = transform.Find("F4E_Cockpit_SpoilerUnderR");
             if (spoilerUnderR != null) spoilerUnderR.gameObject.SetActive(visible);
+
+            // Keep wingtip nav lights / child lamp emitters from floating in mid-air after a tip breaks off
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform ch = transform.GetChild(i);
+                if (ch == null) continue;
+                string cn = ch.name ?? "";
+                if (cn.StartsWith("F4E_BreakCap", StringComparison.Ordinal) ||
+                    cn == "F4E_InternalBay" ||
+                    cn == "F4E_BreachCurlEdges" ||
+                    cn.StartsWith("F4E_DmgStage", StringComparison.Ordinal) ||
+                    cn == "F4E_Cockpit_SpoilerUnderL" ||
+                    cn == "F4E_Cockpit_SpoilerUnderR")
+                    continue;
+                if (ch.GetComponentInChildren<Light>(true) != null ||
+                    cn.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cn.IndexOf("strobe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cn.IndexOf("beacon", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    ch.gameObject.SetActive(visible);
+                }
+            }
         }
 
         private static bool IsPartFragmented(UnitPart p)
@@ -19972,7 +21027,7 @@ map_Kd F4E_Paintkit_Base.png
             return false;
         }
 
-        private static bool IsAeroPartJointSevered(UnitPart p)
+        public static bool IsAeroPartJointSevered(UnitPart p)
         {
             UnitPart cur = p;
             for (int hop = 0; hop < 4 && cur != null; hop++)
@@ -20075,13 +21130,18 @@ map_Kd F4E_Paintkit_Base.png
                 }
 
                 // 2. Immediate UnitPart / AeroPart structural separation when any FixedJoint breaks, drifts, or host cockpit separates
-                bool linkedBroken = IsAeroPartJointSevered(linkedPart);
-                bool parentBroken = IsAeroPartJointSevered(parentStructuralPart);
-                bool hostCockpitBroken = !isCockpitZone && !isCanopyGlass && cockpitHostPart != null &&
+                // Child gear attachments (wheels, leg doors, lamp glass) stay rigidly parented to their strut/door pivot so they never float!
+                bool linkedBroken = !isGearChildAttachment && IsAeroPartJointSevered(linkedPart);
+                bool parentBroken = !isGearChildAttachment && IsAeroPartJointSevered(parentStructuralPart);
+                bool hostCockpitBroken = !isGearChildAttachment && !isCockpitZone && !isCanopyGlass && cockpitHostPart != null &&
                                          linkedPart != cockpitHostPart && IsAeroPartJointSevered(cockpitHostPart);
                 if (linkedBroken || parentBroken || hostCockpitBroken)
                 {
-                    UnitPart targetHost = linkedPart ?? parentStructuralPart;
+                    // If parent structural section (e.g. engine_R or wing1_L) broke while this child part didn't break
+                    // independently, ride with the severed parent so nozzles/gear/doors never float in mid-air behind an empty gap.
+                    UnitPart targetHost = (!linkedBroken && parentBroken && parentStructuralPart != null)
+                        ? parentStructuralPart
+                        : (linkedPart ?? parentStructuralPart);
                     bool useLinked = (targetHost == linkedPart);
 
                     bool isCanopyPart = isCanopyGlass || (gameObject.name != null && gameObject.name.StartsWith("F4E_Canopy", StringComparison.Ordinal));
@@ -20103,16 +21163,29 @@ map_Kd F4E_Paintkit_Base.png
 
                     if (targetHost != null && targetHost.transform != null && !isCockpitZone && !isCanopyPart)
                     {
-                        Vector3 worldScale = transform.lossyScale;
-                        transform.SetParent(targetHost.transform, false);
-                        transform.localPosition = localPos;
-                        transform.localRotation = localRot;
+                        if (isLandingGear)
+                        {
+                            // Preserve exact live world pose (retracted or extended!) when attaching gear/doors to a severed wing/nose
+                            // so retracted wheels NEVER snap out extended into mid-air!
+                            transform.SetParent(targetHost.transform, true);
+                            foreach (var childDn in GetComponentsInChildren<F4DamageNode>(true))
+                            {
+                                if (childDn != null && childDn != this) childDn.hasDetachedVisual = true;
+                            }
+                        }
+                        else
+                        {
+                            Vector3 worldScale = transform.lossyScale;
+                            transform.SetParent(targetHost.transform, false);
+                            transform.localPosition = localPos;
+                            transform.localRotation = localRot;
 
-                        Vector3 parentLossy = targetHost.transform.lossyScale;
-                        transform.localScale = new Vector3(
-                            Mathf.Abs(parentLossy.x) > 0.001f ? worldScale.x / parentLossy.x : 1f,
-                            Mathf.Abs(parentLossy.y) > 0.001f ? worldScale.y / parentLossy.y : 1f,
-                            Mathf.Abs(parentLossy.z) > 0.001f ? worldScale.z / parentLossy.z : 1f);
+                            Vector3 parentLossy = targetHost.transform.lossyScale;
+                            transform.localScale = new Vector3(
+                                Mathf.Abs(parentLossy.x) > 0.001f ? worldScale.x / parentLossy.x : 1f,
+                                Mathf.Abs(parentLossy.y) > 0.001f ? worldScale.y / parentLossy.y : 1f,
+                                Mathf.Abs(parentLossy.z) > 0.001f ? worldScale.z / parentLossy.z : 1f);
+                        }
                     }
 
                     // Reveal the internal structural bulkheads & 3D J79 engine bays at the fracture seam,
@@ -20139,8 +21212,22 @@ map_Kd F4E_Paintkit_Base.png
 
             if (internalBayObj != null)
             {
-                bool showBay = !isCanopyGlass && !isLandingGear && (hp < 88f || hasDetachedVisual);
+                // Activate conformal F4E_BayInnerHull & 3D internal bays at the first sign of damage (< 96% HP)
+                // so no AircraftSkin cutout pixel can ever open without opaque zinc-chromate & 3D machinery directly behind it.
+                bool showBay = !isCanopyGlass && !isLandingGear && (hp < 96f || hasDetachedVisual);
                 if (internalBayObj.activeSelf != showBay) internalBayObj.SetActive(showBay);
+                if (showBay && internalBayRenderers != null)
+                {
+                    for (int i = 0; i < internalBayRenderers.Length; i++)
+                    {
+                        var r = internalBayRenderers[i];
+                        if (r != null && (!r.enabled || r.forceRenderingOff))
+                        {
+                            r.forceRenderingOff = false;
+                            r.enabled = true;
+                        }
+                    }
+                }
             }
 
             if (!isCanopyGlass && !isLandingGear && zoneVariants != null && cachedMeshFilter != null)
@@ -20205,9 +21292,12 @@ map_Kd F4E_Paintkit_Base.png
                 {
                     if (runtimeMat.HasProperty("_HitPoints"))
                     {
+                        // Keep Shader Graphs/AircraftSkin _HitPoints inside its calibrated positive range (12..100)
+                        // so scorch marks, bare-metal scrapes, and crisp shrapnel punctures progress realistically
+                        // without negative-overkill dissolving entire engine nacelles or tail fins.
                         float shaderHp = hasDetachedVisual
-                            ? Mathf.Min(hp - 20f, 0f)
-                            : Mathf.Lerp(-12f, 100f, Mathf.Clamp01(hp / 100f));
+                            ? 12f
+                            : Mathf.Lerp(16f, 100f, Mathf.Clamp01(hp / 100f));
                         runtimeMat.SetFloat("_HitPoints", shaderHp);
                     }
                 }
@@ -20240,13 +21330,33 @@ map_Kd F4E_Paintkit_Base.png
                     RestoreExteriorCullIfIntact();
             }
 
-            // Always keep non-debris-cloned airframe & wing/control surface renderers visible (never let SpawnFragments hide them!)
+            // Always keep non-debris-cloned airframe, breach curl edges, break caps & control surface renderers visible
+            // (never let Nuclear Option's UnitPart.SpawnFragments silently hide them!)
             if (!isCanopyGlass && !isLandingGear && !hasDetachedIntoDebrisClone && partRenderer != null)
             {
                 if (!partRenderer.enabled || partRenderer.forceRenderingOff)
                 {
                     partRenderer.forceRenderingOff = false;
                     partRenderer.enabled = true;
+                }
+                if (breachEdgeObj != null && breachEdgeObj.activeSelf && breachEdgeRenderer != null &&
+                    (!breachEdgeRenderer.enabled || breachEdgeRenderer.forceRenderingOff))
+                {
+                    breachEdgeRenderer.forceRenderingOff = false;
+                    breachEdgeRenderer.enabled = true;
+                }
+                if (hasDetachedVisual)
+                {
+                    if (breakBulkheadCap != null && breakBulkheadCap.activeSelf)
+                    {
+                        var cr = breakBulkheadCap.GetComponent<Renderer>();
+                        if (cr != null && (!cr.enabled || cr.forceRenderingOff)) { cr.forceRenderingOff = false; cr.enabled = true; }
+                    }
+                    if (selfBreakBulkheadCap != null && selfBreakBulkheadCap.activeSelf)
+                    {
+                        var sr = selfBreakBulkheadCap.GetComponent<Renderer>();
+                        if (sr != null && (!sr.enabled || sr.forceRenderingOff)) { sr.forceRenderingOff = false; sr.enabled = true; }
+                    }
                 }
             }
         }
@@ -20327,6 +21437,10 @@ map_Kd F4E_Paintkit_Base.png
         private float nextFbwGainScheduleTime;
         private bool? lastAiFbwMode;
         private readonly RaycastHit[] aiTerrainHits = new RaycastHit[8];
+        private float prevSupersonicSpd;
+        private bool hasPrevSupersonicSpd;
+        private float smoothNativeNetAccel;
+        private float lastSupersonicRamAccel;
 
         // Fuel Starvation & Negative-G Accumulator Simulation
         private List<Turbojet> f4Turbojets;
@@ -20338,6 +21452,7 @@ map_Kd F4E_Paintkit_Base.png
         private bool wasFuelStarved = false;
         public bool IsFuelStarved => isFuelStarved;
         public float AccumulatorCharge => accumulatorCharge;
+        public bool IsTailhookDeployed => tailhookWrapper != null && tailhookWrapper.Deployed;
 
         // Compressor Stall Simulation (J79 Transient Aerodynamic & Throttle Surge, Flameout & Airstart)
         private bool isStalledL = false;
@@ -20654,10 +21769,15 @@ map_Kd F4E_Paintkit_Base.png
         private Transform wingTipL;
         private Transform wingTipR;
 
+        private F4DamageNode wingRootLNode;
+        private F4DamageNode wingRootRNode;
+        private F4DamageNode wingInnerLNode;
+        private F4DamageNode wingInnerRNode;
         private F4DamageNode wingOuterLNode;
         private F4DamageNode wingOuterRNode;
         private F4DamageNode wingTipLNode;
         private F4DamageNode wingTipRNode;
+        private F4DamageNode vulcanChinNode;
 
         private float smoothWingFlexL;
         private float smoothWingFlexR;
@@ -21170,7 +22290,7 @@ map_Kd F4E_Paintkit_Base.png
             }
             ScanHierarchy(transform);
 
-            partsBound = (stabL != null && gearNose != null && gearMainL != null);
+            partsBound = (stabL != null && (gearNose != null || gearNoseBroken) && (gearMainL != null || gearMainLBroken));
 
             if (wheelNose  == null && gearNose  != null) wheelNose  = gearNose.Find("F4E_WheelNose");
             if (wheelMainL == null && gearMainL != null) wheelMainL = gearMainL.Find("F4E_WheelMainL");
@@ -21526,6 +22646,21 @@ map_Kd F4E_Paintkit_Base.png
                         slatOutRNode = tr.GetComponent<F4DamageNode>();
                         if (slatOutRNode != null) slatOutRNode.CaptureInitialOffsets();
                         break;
+                    case "F4E_Zone_WingRootLeft":
+                        wingRootLNode = tr.GetComponent<F4DamageNode>();
+                        break;
+                    case "F4E_Zone_WingRootRight":
+                        wingRootRNode = tr.GetComponent<F4DamageNode>();
+                        break;
+                    case "F4E_Zone_WingInnerLeft":
+                        wingInnerLNode = tr.GetComponent<F4DamageNode>();
+                        break;
+                    case "F4E_Zone_WingInnerRight":
+                        wingInnerRNode = tr.GetComponent<F4DamageNode>();
+                        break;
+                    case "F4E_Zone_VulcanChinPod":
+                        vulcanChinNode = tr.GetComponent<F4DamageNode>();
+                        break;
                     case "F4E_Zone_WingOuterLeft":
                         wingOuterL = tr;
                         wingOuterLNode = tr.GetComponent<F4DamageNode>();
@@ -21562,22 +22697,22 @@ map_Kd F4E_Paintkit_Base.png
                     case "F4E_AirbrakeR_ActRod": airbrakeActRodR = tr; break;
                     case "F4E_GearNose_Pivot":        if (!gearNoseBroken) gearNose = tr; break;
                     case "F4E_WheelNose":             if (!gearNoseBroken) wheelNose = tr; break;
-                    case "F4E_GearDoorNoseFwd_Pivot": gearDoorNoseFwd = tr; break;
-                    case "F4E_GearDoorNose_Pivot":    gearDoorNose = tr; break;
+                    case "F4E_GearDoorNoseFwd_Pivot": if (!gearNoseBroken) gearDoorNoseFwd = tr; break;
+                    case "F4E_GearDoorNose_Pivot":    if (!gearNoseBroken) gearDoorNose = tr; break;
                     case "F4E_GearMainL_Pivot":       if (!gearMainLBroken) gearMainL = tr; break;
                     case "F4E_WheelMainL":            if (!gearMainLBroken) wheelMainL = tr; break;
                     case "F4E_GearMainR_Pivot":       if (!gearMainRBroken) gearMainR = tr; break;
                     case "F4E_WheelMainR":            if (!gearMainRBroken) wheelMainR = tr; break;
-                    case "F4E_GearDoorTrunnionL_Pivot": gearDoorTrunnionL = tr; break;
-                    case "F4E_GearDoorTrunnionR_Pivot": gearDoorTrunnionR = tr; break;
-                    case "F4E_GearDoorOuterL_Pivot":    gearDoorOuterL = tr; break;
-                    case "F4E_GearDoorOuterR_Pivot":    gearDoorOuterR = tr; break;
-                    case "F4E_GearDoorL_Pivot":       gearDoorL = tr; break;
-                    case "F4E_GearDoorR_Pivot":       gearDoorR = tr; break;
-                    case "F4E_GearDoorUpperL_Pivot":  gearDoorUpperL = tr; break;
-                    case "F4E_GearDoorUpperR_Pivot":  gearDoorUpperR = tr; break;
-                    case "F4E_GearDoorInnerL_Pivot":  gearDoorInnerL = tr; break;
-                    case "F4E_GearDoorInnerR_Pivot":  gearDoorInnerR = tr; break;
+                    case "F4E_GearDoorTrunnionL_Pivot": if (!gearMainLBroken) gearDoorTrunnionL = tr; break;
+                    case "F4E_GearDoorTrunnionR_Pivot": if (!gearMainRBroken) gearDoorTrunnionR = tr; break;
+                    case "F4E_GearDoorOuterL_Pivot":    if (!gearMainLBroken) gearDoorOuterL = tr; break;
+                    case "F4E_GearDoorOuterR_Pivot":    if (!gearMainRBroken) gearDoorOuterR = tr; break;
+                    case "F4E_GearDoorL_Pivot":       if (!gearMainLBroken) gearDoorL = tr; break;
+                    case "F4E_GearDoorR_Pivot":       if (!gearMainRBroken) gearDoorR = tr; break;
+                    case "F4E_GearDoorUpperL_Pivot":  if (!gearMainLBroken) gearDoorUpperL = tr; break;
+                    case "F4E_GearDoorUpperR_Pivot":  if (!gearMainRBroken) gearDoorUpperR = tr; break;
+                    case "F4E_GearDoorInnerL_Pivot":  if (!gearMainLBroken) gearDoorInnerL = tr; break;
+                    case "F4E_GearDoorInnerR_Pivot":  if (!gearMainRBroken) gearDoorInnerR = tr; break;
                     case "F4E_GearUp_Visual":         gearUpClosedDoors = tr.gameObject; break;
                     case "F4E_CoPilot_WSO":           coPilotVisual = tr.gameObject; break;
                     case "F4E_Tailhook_Hinge":
@@ -21898,11 +23033,14 @@ map_Kd F4E_Paintkit_Base.png
 
         public void BreakNoseGear()
         {
-            if (gearNoseBroken || gearNose == null) return;
+            if (gearNoseBroken) return;
             F4WheelAlignment.MarkBroken(lgNose);
             Transform tr = gearNose;
             gearNose = null;
+            wheelNose = null;
             BreakVisualGear(tr, ref gearNoseBroken, new Vector3(UnityEngine.Random.Range(-1.5f, 1.5f), UnityEngine.Random.Range(1.5f, 3.5f), -6.0f));
+            DetachGearDoorVisual(ref gearDoorNoseFwd, new Vector3(-2.5f, 2.0f, -4.0f));
+            DetachGearDoorVisual(ref gearDoorNose,    new Vector3( 2.5f, 1.8f, -4.0f));
             if (landingSpotLight != null)
             {
                 landingSpotLight.enabled = false;
@@ -21913,23 +23051,56 @@ map_Kd F4E_Paintkit_Base.png
 
         public void BreakMainLGear()
         {
-            if (gearMainLBroken || gearMainL == null) return;
+            if (gearMainLBroken) return;
             F4WheelAlignment.MarkBroken(lgMainL);
             Transform tr = gearMainL;
             gearMainL = null;
+            wheelMainL = null;
             BreakVisualGear(tr, ref gearMainLBroken, new Vector3(-4.5f, UnityEngine.Random.Range(1.5f, 3.0f), -4.5f));
+            DetachGearDoorVisual(ref gearDoorL,         new Vector3(-5.0f, 1.4f, -3.5f));
+            DetachGearDoorVisual(ref gearDoorUpperL,    new Vector3(-4.2f, 2.0f, -3.8f));
+            DetachGearDoorVisual(ref gearDoorInnerL,    new Vector3(-3.5f, 1.2f, -3.2f));
+            DetachGearDoorVisual(ref gearDoorTrunnionL, new Vector3(-4.0f, 1.5f, -3.5f));
+            DetachGearDoorVisual(ref gearDoorOuterL,    new Vector3(-5.2f, 1.6f, -3.5f));
         }
 
         public void BreakMainRGear()
         {
-            if (gearMainRBroken || gearMainR == null) return;
+            if (gearMainRBroken) return;
             F4WheelAlignment.MarkBroken(lgMainR);
             Transform tr = gearMainR;
             gearMainR = null;
+            wheelMainR = null;
             BreakVisualGear(tr, ref gearMainRBroken, new Vector3(4.5f, UnityEngine.Random.Range(1.5f, 3.0f), -4.5f));
+            DetachGearDoorVisual(ref gearDoorR,         new Vector3(5.0f, 1.4f, -3.5f));
+            DetachGearDoorVisual(ref gearDoorUpperR,    new Vector3(4.2f, 2.0f, -3.8f));
+            DetachGearDoorVisual(ref gearDoorInnerR,    new Vector3(3.5f, 1.2f, -3.2f));
+            DetachGearDoorVisual(ref gearDoorTrunnionR, new Vector3(4.0f, 1.5f, -3.5f));
+            DetachGearDoorVisual(ref gearDoorOuterR,    new Vector3(5.2f, 1.6f, -3.5f));
         }
 
-        private void BreakVisualGear(Transform tr, ref bool isBrokenFlag, Vector3 kickImpulse)
+        private void DetachGearDoorVisual(ref Transform doorTr, Vector3 kickImpulse)
+        {
+            Transform tr = doorTr;
+            doorTr = null;
+            if (tr == null) return;
+            var dn = tr.GetComponent<F4DamageNode>();
+            if (dn != null && dn.hasDetachedIntoDebrisClone)
+            {
+                tr.gameObject.SetActive(false);
+                return;
+            }
+            if (!tr.gameObject.activeInHierarchy)
+            {
+                if (dn != null) { dn.hasDetachedVisual = true; dn.enabled = false; }
+                tr.gameObject.SetActive(false);
+                return;
+            }
+            bool dummyFlag = false;
+            BreakVisualGear(tr, ref dummyFlag, kickImpulse, isSmallDoor: true);
+        }
+
+        private void BreakVisualGear(Transform tr, ref bool isBrokenFlag, Vector3 kickImpulse, bool isSmallDoor = false)
         {
             if (isBrokenFlag) return;
             isBrokenFlag = true;
@@ -21937,16 +23108,17 @@ map_Kd F4E_Paintkit_Base.png
 
             try
             {
-                // Unparent to world space so the broken gear strut tumbles independently
+                // Unparent to world space so the broken gear strut/door tumbles independently
                 tr.SetParent(null, true);
                 tr.gameObject.SetActive(true);
 
-                // Disable F4DamageNode so it doesn't fight physics or reparent to the aircraft
-                var dn = tr.GetComponent<F4DamageNode>();
-                if (dn != null)
+                // Disable F4DamageNode on the root AND ALL children (wheels, leg doors, lamp glass!) so children
+                // stay physically bolted to the tumbling strut and NEVER snap back onto the aircraft!
+                foreach (var childDn in tr.GetComponentsInChildren<F4DamageNode>(true))
                 {
-                    dn.hasDetachedVisual = true;
-                    dn.enabled = false;
+                    if (childDn == null) continue;
+                    childDn.hasDetachedVisual = true;
+                    childDn.enabled = false;
                 }
 
                 // Add BoxCollider for realistic runway tumbling & ground bouncing
@@ -21954,8 +23126,8 @@ map_Kd F4E_Paintkit_Base.png
                 if (col == null)
                 {
                     var box = tr.gameObject.AddComponent<BoxCollider>();
-                    box.size = new Vector3(0.6f, 1.6f, 0.6f);
-                    box.center = new Vector3(0f, -0.6f, 0f);
+                    box.size = isSmallDoor ? new Vector3(0.45f, 0.12f, 0.55f) : new Vector3(0.6f, 1.6f, 0.6f);
+                    box.center = isSmallDoor ? Vector3.zero : new Vector3(0f, -0.6f, 0f);
                     col = box;
                 }
                 else
@@ -21979,7 +23151,7 @@ map_Kd F4E_Paintkit_Base.png
                 if (rb == null)
                     rb = tr.gameObject.AddComponent<Rigidbody>();
 
-                rb.mass = 110f; // Typical gear strut + wheel assembly mass in kg
+                rb.mass = isSmallDoor ? 18f : 110f;
                 rb.drag = 0.08f;
                 rb.angularDrag = 0.08f;
                 rb.useGravity = true;
@@ -21996,10 +23168,13 @@ map_Kd F4E_Paintkit_Base.png
 
                 Vector3 worldKick = (transform.rotation * kickImpulse) + UnityEngine.Random.insideUnitSphere * 2f;
                 rb.velocity = baseVel + worldKick;
-                rb.angularVelocity = baseAngVel + UnityEngine.Random.insideUnitSphere * 18f;
+                rb.angularVelocity = baseAngVel + UnityEngine.Random.insideUnitSphere * (isSmallDoor ? 24f : 18f);
 
-                // Play metal crunch/snap sound
-                if (aircraft != null && aircraft.CockpitRB() != null)
+                // Clean up detached gear/door debris after 25s so it never leaks in long sorties
+                UnityEngine.Object.Destroy(tr.gameObject, 25f);
+
+                // Play metal crunch/snap sound for primary gear struts (avoid audio spam on doors)
+                if (!isSmallDoor && aircraft != null && aircraft.CockpitRB() != null)
                 {
                     var audioGo = new GameObject("GearSnapAudio");
                     audioGo.transform.position = tr.position;
@@ -22023,7 +23198,6 @@ map_Kd F4E_Paintkit_Base.png
                 }
 
                 Plugin.Log.LogInfo($"[F4E LandingGear] Visual gear '{tr.name}' broke off and detached into physics world.");
-                UnityEngine.Object.Destroy(tr.gameObject, 25f);
             }
             catch (Exception ex)
             {
@@ -22139,9 +23313,8 @@ map_Kd F4E_Paintkit_Base.png
                         try { spawnedMount = HardpointSpawnedPrefabField.GetValue(hp) as GameObject; } catch { }
                     }
 
-                    // Station 0 is the internal M61A1 20mm Vulcan Nose Cannon (sculpted into the F-4E's chin fairing).
-                    // Hide any external gun-pod MeshRenderer on Station 0 (keeping ParticleSystemRenderers for muzzle flash)
-                    // and apply M61A1 6000 RPM / 640 round parameters when spawned.
+                    // Station 0 is the internal Chin Bay: either the M61A1 20mm Vulcan Nose Cannon OR the F-4G AN/APR-38 Chin Jammer.
+                    // Hide any external donor gun/pod MeshRenderer on Station 0 while keeping VFX renderers intact.
                     if (s == 0 && spawnedMount != null && spawnedMount != lastConfiguredNoseGunMount)
                     {
                         lastConfiguredNoseGunMount = spawnedMount;
@@ -22794,6 +23967,7 @@ map_Kd F4E_Paintkit_Base.png
                     wingFoldManualOverride = false;
                     PlayHookSound();
                     AircraftActionsReport.i?.ReportText("Outer Wings Unfolding & Locked", 3.5f);
+                    F4WsoVoiceController.NotifyWingUnfold();
                 }
                 else if (IsOnGround() && aircraft.speed < 25f && aircraft.gearDeployed)
                 {
@@ -22820,6 +23994,7 @@ map_Kd F4E_Paintkit_Base.png
                     if (isLocalPlayerAircraft)
                     {
                         AircraftActionsReport.i?.ReportText("Outer Wings Unfolding & Locked", 3.5f);
+                        F4WsoVoiceController.NotifyWingUnfold();
                     }
                 }
             }
@@ -23003,15 +24178,23 @@ map_Kd F4E_Paintkit_Base.png
             AnimateAirbrakeSide(airbrakeR, airbrakeRNode, airbrakeBayR, airbrakeActCylR, airbrakeActRodR);
 
             // 2. Animate Folding Landing Gear Struts, Nosewheel Steering & Gear Bay Doors
-            // Selection screen / encyclopedia / preview dummy aircraft have networked == false
-            bool isMenuPreview = !aircraft.networked || aircraft.disabled;
+            // Selection screen / encyclopedia / preview dummy aircraft have networked == false.
+            // NEVER treat a shot-down combat aircraft (networked && aircraft.disabled) as a menu preview,
+            // or dead hydraulics would swing retracted wheels and bay doors out into mid-air!
+            bool isMenuPreview = !aircraft.networked;
+            bool isDestroyedCombatAircraft = aircraft.networked && aircraft.disabled;
 
             bool gearCommandedDown;
 
-            if (isMenuPreview || isRestingOnGround)
+            if (isMenuPreview || (isRestingOnGround && !isDestroyedCombatAircraft))
             {
-                // In menu preview, selection screen, or resting stationary on the ground, gear is always down
+                // In menu preview, selection screen, or resting intact on the ground, gear is down
                 gearCommandedDown = true;
+            }
+            else if (isDestroyedCombatAircraft)
+            {
+                // Freeze hydraulic fold command on destroyed/shot-down aircraft so retracted wheels never extend mid-air
+                gearCommandedDown = gearFoldProgress < 0.5f;
             }
             else if (isHumanPlayer)
             {
@@ -23051,37 +24234,73 @@ map_Kd F4E_Paintkit_Base.png
                     gearFoldProgress = 0f;
                 }
             }
-            else
+            else if (!isDestroyedCombatAircraft)
             {
                 float targetFold = gearCommandedUp ? 1f : 0f;
                 gearFoldProgress = Mathf.MoveTowards(gearFoldProgress, targetFold, dt * 0.28f);
             }
 
             // Keep main struts active even when retracted because F4E_GearLegDoorL/R ride on them and seal the wing underside flush.
+            // Immediately detach landing gear struts, wheels & ALL bay doors if their host wing/nose breaks off in combat!
+            bool IsHostSectionSevered(F4DamageNode hostA, F4DamageNode hostB, LandingGear lg, Transform gearPivotTr)
+            {
+                if (hostA != null && (hostA.hasDetachedVisual || hostA.hasDetachedIntoDebrisClone ||
+                    (hostA.linkedPart != null && F4DamageNode.IsAeroPartJointSevered(hostA.linkedPart))))
+                    return true;
+                if (hostB != null && (hostB.hasDetachedVisual || hostB.hasDetachedIntoDebrisClone ||
+                    (hostB.linkedPart != null && F4DamageNode.IsAeroPartJointSevered(hostB.linkedPart))))
+                    return true;
+                if (gearPivotTr != null)
+                {
+                    var gdn = gearPivotTr.GetComponent<F4DamageNode>();
+                    if (gdn != null && (gdn.hasDetachedVisual || gdn.hasDetachedIntoDebrisClone ||
+                        (gdn.linkedPart != null && F4DamageNode.IsAeroPartJointSevered(gdn.linkedPart)) ||
+                        (gdn.parentStructuralPart != null && F4DamageNode.IsAeroPartJointSevered(gdn.parentStructuralPart))))
+                        return true;
+                }
+                if (lg != null)
+                {
+                    F4GearLink link = lg.GetComponent<F4GearLink>();
+                    UnitPart lgPart = (link != null && link.Owner != null) ? (UnitPart)link.Owner : lg.GetComponentInParent<UnitPart>();
+                    if (lgPart != null && F4DamageNode.IsAeroPartJointSevered(lgPart))
+                        return true;
+                }
+                return false;
+            }
+            if (!gearMainLBroken && IsHostSectionSevered(wingRootLNode, wingInnerLNode, lgMainL, gearMainL))
+                BreakMainLGear();
+            if (!gearMainRBroken && IsHostSectionSevered(wingRootRNode, wingInnerRNode, lgMainR, gearMainR))
+                BreakMainRGear();
+            if (!gearNoseBroken && IsHostSectionSevered(vulcanChinNode, null, lgNose, gearNose))
+                BreakNoseGear();
+
             bool fullyRetracted = gearFoldProgress >= 0.99999f;
             if (gearUpClosedDoors != null && gearUpClosedDoors.activeSelf)
                 gearUpClosedDoors.SetActive(false);
 
             SetGearPartActive(gearNose,          !fullyRetracted && !gearNoseBroken);
-            SetGearPartActive(gearDoorNoseFwd,   true);
-            SetGearPartActive(gearDoorNose,      true);
+            SetGearPartActive(gearDoorNoseFwd,   !gearNoseBroken);
+            SetGearPartActive(gearDoorNose,      !gearNoseBroken);
             SetGearPartActive(gearMainL,         !gearMainLBroken);
             SetGearPartActive(gearMainR,         !gearMainRBroken);
-            SetGearPartActive(gearDoorL,         true);
-            SetGearPartActive(gearDoorR,         true);
-            SetGearPartActive(gearDoorUpperL,    true);
-            SetGearPartActive(gearDoorUpperR,    true);
-            SetGearPartActive(gearDoorInnerL,    true);
-            SetGearPartActive(gearDoorInnerR,    true);
+            SetGearPartActive(gearDoorL,         !gearMainLBroken);
+            SetGearPartActive(gearDoorR,         !gearMainRBroken);
+            SetGearPartActive(gearDoorUpperL,    !gearMainLBroken);
+            SetGearPartActive(gearDoorUpperR,    !gearMainRBroken);
+            SetGearPartActive(gearDoorInnerL,    !gearMainLBroken);
+            SetGearPartActive(gearDoorInnerR,    !gearMainRBroken);
 
-            // Synchronize aircraft.gearState ONLY in the direction commanded so we never cancel Extending or Retracting transitions!
-            if (gearCommandedUp && gearFoldProgress >= 0.99f && aircraft.gearState != LandingGear.GearState.LockedRetracted)
+            // Synchronize aircraft.gearState ONLY in the direction commanded on intact aircraft so we never cancel transitions
+            if (!isDestroyedCombatAircraft)
             {
-                aircraft.SetGear(LandingGear.GearState.LockedRetracted);
-            }
-            else if (gearCommandedDown && gearFoldProgress <= 0.01f && aircraft.gearState != LandingGear.GearState.LockedExtended)
-            {
-                aircraft.SetGear(LandingGear.GearState.LockedExtended);
+                if (gearCommandedUp && gearFoldProgress >= 0.99f && aircraft.gearState != LandingGear.GearState.LockedRetracted)
+                {
+                    aircraft.SetGear(LandingGear.GearState.LockedRetracted);
+                }
+                else if (gearCommandedDown && gearFoldProgress <= 0.01f && aircraft.gearState != LandingGear.GearState.LockedExtended)
+                {
+                    aircraft.SetGear(LandingGear.GearState.LockedExtended);
+                }
             }
 
             // Synchronize landing light activation: strictly off when gear is folding/retracted, active when gear is down & lights on
@@ -23194,38 +24413,44 @@ map_Kd F4E_Paintkit_Base.png
                     gearNose.localPosition = baseGearNosePos + Vector3.up * (smoothGroundOffset + smoothCompNose + noseFold * 0.08f);
                 }
             }
-            if (gearDoorNose != null && !gearNoseBroken)
+            bool CanAnimateGearDoor(Transform door, bool sideBroken)
+            {
+                if (sideBroken || door == null || !door.gameObject.activeSelf) return false;
+                var dn = door.GetComponent<F4DamageNode>();
+                return dn == null || (!dn.hasDetachedVisual && !dn.hasDetachedIntoDebrisClone);
+            }
+            if (CanAnimateGearDoor(gearDoorNose, gearNoseBroken))
             {
                 F4GearMotion.PoseNoseSideDoor(gearDoorNose, gearFoldProgress);
             }
 
             if (gearMainL != null && !gearMainLBroken)
             {
-                gearMainL.localRotation = F4GearMotion.MainRotation(left: true, mainFold);
-                F4WheelAlignment.SetFold(lgMainL, mainFold);
                 var dn = gearMainL.GetComponent<F4DamageNode>();
                 if (dn == null || !dn.hasDetachedVisual)
                 {
+                    gearMainL.localRotation = F4GearMotion.MainRotation(left: true, mainFold);
+                    F4WheelAlignment.SetFold(lgMainL, mainFold);
                     gearMainL.localPosition = baseGearMainLPos + new Vector3(noseFold * 0.06f, smoothCompMainL + noseFold * 0.045f, -noseFold * 0.035f);
                 }
             }
             if (gearMainR != null && !gearMainRBroken)
             {
-                gearMainR.localRotation = F4GearMotion.MainRotation(left: false, mainFold);
-                F4WheelAlignment.SetFold(lgMainR, mainFold);
                 var dn = gearMainR.GetComponent<F4DamageNode>();
                 if (dn == null || !dn.hasDetachedVisual)
                 {
+                    gearMainR.localRotation = F4GearMotion.MainRotation(left: false, mainFold);
+                    F4WheelAlignment.SetFold(lgMainR, mainFold);
                     gearMainR.localPosition = baseGearMainRPos + new Vector3(-noseFold * 0.06f, smoothCompMainR + noseFold * 0.045f, -noseFold * 0.035f);
                 }
             }
 
-            if (gearDoorL      != null && !gearMainLBroken) F4GearMotion.PoseMainDoor(gearDoorL,      left: true,  0, gearFoldProgress);
-            if (gearDoorR      != null && !gearMainRBroken) F4GearMotion.PoseMainDoor(gearDoorR,      left: false, 0, gearFoldProgress);
-            if (gearDoorInnerL != null && !gearMainLBroken) F4GearMotion.PoseMainDoor(gearDoorInnerL, left: true,  2, gearFoldProgress);
-            if (gearDoorInnerR != null && !gearMainRBroken) F4GearMotion.PoseMainDoor(gearDoorInnerR, left: false, 2, gearFoldProgress);
-            if (!gearMainLBroken)                           F4GearMotion.PoseMainDoor(gearDoorUpperL, left: true,  1, gearFoldProgress);
-            if (!gearMainRBroken)                           F4GearMotion.PoseMainDoor(gearDoorUpperR, left: false, 1, gearFoldProgress);
+            if (CanAnimateGearDoor(gearDoorL,      gearMainLBroken)) F4GearMotion.PoseMainDoor(gearDoorL,      left: true,  0, gearFoldProgress);
+            if (CanAnimateGearDoor(gearDoorR,      gearMainRBroken)) F4GearMotion.PoseMainDoor(gearDoorR,      left: false, 0, gearFoldProgress);
+            if (CanAnimateGearDoor(gearDoorInnerL, gearMainLBroken)) F4GearMotion.PoseMainDoor(gearDoorInnerL, left: true,  2, gearFoldProgress);
+            if (CanAnimateGearDoor(gearDoorInnerR, gearMainRBroken)) F4GearMotion.PoseMainDoor(gearDoorInnerR, left: false, 2, gearFoldProgress);
+            if (CanAnimateGearDoor(gearDoorUpperL, gearMainLBroken)) F4GearMotion.PoseMainDoor(gearDoorUpperL, left: true,  1, gearFoldProgress);
+            if (CanAnimateGearDoor(gearDoorUpperR, gearMainRBroken)) F4GearMotion.PoseMainDoor(gearDoorUpperR, left: false, 1, gearFoldProgress);
 
             float targetNoseSpeed  = GetWheelSpeed(lgNose,  0.215f);
             float targetMainLSpeed = GetWheelSpeed(lgMainL, 0.350f);
@@ -23256,19 +24481,19 @@ map_Kd F4E_Paintkit_Base.png
             if (wheelMainL != null && !gearMainLBroken) wheelMainL.localRotation = Quaternion.Euler(mainLWheelAngle, 0f, 0f);
             if (wheelMainR != null && !gearMainRBroken) wheelMainR.localRotation = Quaternion.Euler(mainRWheelAngle, 0f, 0f);
 
-            if (gearNose != null)
+            if (gearNose != null && !gearNoseBroken)
             {
                 F4WheelAlignment.Sync(lgNose, baseGearNosePos + F4GearArticulation.Hinges[0] - gearNose.localRotation * F4GearArticulation.Hinges[0]);
             }
-            if (gearNose != null && !gearNoseBroken && gearDoorNoseFwd != null)
+            if (gearNose != null && CanAnimateGearDoor(gearDoorNoseFwd, gearNoseBroken))
             {
                 F4NoseDoorMotion.Pose(gearDoorNoseFwd, gearFoldProgress);
             }
-            if (gearMainL != null)
+            if (gearMainL != null && !gearMainLBroken)
             {
                 F4WheelAlignment.Sync(lgMainL, baseGearMainLPos + F4GearArticulation.Hinges[1] - gearMainL.localRotation * F4GearArticulation.Hinges[1]);
             }
-            if (gearMainR != null)
+            if (gearMainR != null && !gearMainRBroken)
             {
                 F4WheelAlignment.Sync(lgMainR, baseGearMainRPos + F4GearArticulation.Hinges[2] - gearMainR.localRotation * F4GearArticulation.Hinges[2]);
             }
@@ -23338,8 +24563,13 @@ map_Kd F4E_Paintkit_Base.png
 
             float wheelSpd = Mathf.Max(noseWheelSpeed, Mathf.Max(mainLWheelSpeed, mainRWheelSpeed));
             bool isHooked = tailhookWrapper.Hooked;
+            bool justHooked = (!wasHooked && isHooked);
             bool wireReleased = (wasHooked && !isHooked);
             wasHooked = isHooked;
+            if (justHooked && isPlayer)
+            {
+                F4WsoVoiceController.NotifyCarrierTrap();
+            }
 
             // 0. Manual Tailhook Toggle for human player (Key H):
             if (isPlayer && Input.GetKeyDown(KeyCode.H))
@@ -23485,6 +24715,10 @@ map_Kd F4E_Paintkit_Base.png
             {
                 wasHookDeployed = tailhookWrapper.Deployed;
                 PlayHookSound();
+                if (isPlayer && wasHookDeployed)
+                {
+                    F4WsoVoiceController.NotifyTailhookDeployed();
+                }
             }
         }
 
@@ -23913,6 +25147,101 @@ map_Kd F4E_Paintkit_Base.png
                 float curMass = (aircraft != null) ? Mathf.Max(13000f, aircraft.GetMass()) : 13000f;
                 float brakeDecel = Mathf.Clamp(brakeDragForce / curMass, 0f, 8.5f);
                 ApplyUniformAirframeAcceleration(-rb.velocity.normalized * brakeDecel);
+            }
+
+            if (rb != null && refTr != null && aircraft != null && !aircraft.disabled)
+            {
+                ApplySupersonicMach25Envelope(rb, refTr);
+            }
+        }
+
+        /// <summary>
+        /// Extends the F-4E's top speed to Mach 2.50 while preserving identical subsonic/transonic/low-supersonic
+        /// acceleration (0 -> Mach 1.55 is 100% untouched). Above Mach 1.55 in full afterburner, variable-ramp
+        /// ram-pressure recovery only compensates for excess supersonic drag once native acceleration drops below
+        /// steady high-Mach pull, smoothly tapering to 0 at Mach 2.50 with a soft Mach 2.50 governor.
+        /// </summary>
+        private void ApplySupersonicMach25Envelope(Rigidbody rb, Transform refTr)
+        {
+            float fdt = Time.fixedDeltaTime;
+            float curSpd = aircraft.speed;
+            Vector3 vel = rb.velocity;
+            Vector3 vDir = vel.sqrMagnitude > 1f ? vel.normalized : refTr.forward;
+
+            if (hasPrevSupersonicSpd && fdt > 1e-4f)
+            {
+                float rawFwdAccel = (curSpd - prevSupersonicSpd) / fdt;
+                float gravityAlongVel = Vector3.Dot(Physics.gravity, vDir);
+                float nativeNetAccel = (rawFwdAccel - gravityAlongVel) - lastSupersonicRamAccel;
+                smoothNativeNetAccel = Mathf.Lerp(smoothNativeNetAccel, nativeNetAccel, Mathf.Clamp01(fdt * 4.0f));
+            }
+            prevSupersonicSpd = curSpd;
+            hasPrevSupersonicSpd = true;
+
+            float altM = Mathf.Max(0f, aircraft.transform.GlobalPosition().y);
+            float sos = Mathf.Max(290f, LevelInfo.GetSpeedOfSound(altM));
+            float mach = curSpd / sos;
+
+            float appliedAccel = 0f;
+
+            // Soft Mach 2.50 aerodynamic/thermal ceiling governor (prevents runaway overspeed past Mach 2.50)
+            if (mach > 2.505f)
+            {
+                float overspeedDecel = Mathf.Clamp((mach - 2.505f) * 20f, 0f, 8.0f);
+                appliedAccel = -overspeedDecel;
+            }
+            else if (mach > 1.55f &&
+                     !aircraft.gearDeployed &&
+                     smoothAirbrake < 0.05f &&
+                     !isFuelStarved &&
+                     aircraft.fuelLevel > 0.001f &&
+                     inputs != null &&
+                     inputs.throttle >= 0.92f &&
+                     !IsOnGround())
+            {
+                // Check live healthy J79 engine count
+                float healthyEngines = 0f;
+                if (f4Turbojets != null && f4Turbojets.Count > 0)
+                {
+                    for (int i = 0; i < f4Turbojets.Count; i++)
+                    {
+                        var tj = f4Turbojets[i];
+                        if (tj == null || tj.GetThrustRatio() < 0.55f) continue;
+                        if (i == 0 && (isStalledL || isFlamedOutL)) continue;
+                        if (i == 1 && (isStalledR || isFlamedOutR)) continue;
+                        healthyEngines += 1f;
+                    }
+                }
+                float engineFrac = Mathf.Clamp01(healthyEngines * 0.5f);
+
+                if (engineFrac > 0.05f)
+                {
+                    Vector3 vLocal = refTr.InverseTransformDirection(vel);
+                    float aoaDeg = Mathf.Abs(Mathf.Atan2(-vLocal.y, Mathf.Max(1f, vLocal.z)) * Mathf.Rad2Deg);
+                    float aoaFactor = Mathf.Clamp01(1f - (aoaDeg - 3.5f) / 4.5f);
+                    float abFrac = Mathf.Clamp01((inputs.throttle - 0.90f) / 0.10f);
+                    float curMass = Mathf.Max(13000f, aircraft.GetMass());
+                    float massFactor = Mathf.Clamp(15500f / curMass, 0.55f, 1.08f);
+
+                    // Full Mach 2.50 ram recovery from mid/high altitude (>= 4.5km), realistic thick-air taper near sea level
+                    float altFactor = Mathf.Lerp(0.45f, 1.0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((altM - 600f) / 3900f)));
+                    float rampIn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((mach - 1.55f) / 0.40f));
+
+                    // Smoothly maintains steady supersonic acceleration (~2.4 m/s^2) past the old ~Mach 2.2 drag wall
+                    // and tapers gently to 0.0 m/s^2 right at Mach 2.50 — never boosting above natural acceleration.
+                    float targetMachPull = Mathf.Lerp(2.4f, 0.0f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((mach - 2.22f) / 0.28f)));
+                    float desiredAccel = targetMachPull * engineFrac * massFactor * aoaFactor * abFrac * altFactor;
+
+                    float shortfall = Mathf.Max(0f, desiredAccel - smoothNativeNetAccel);
+                    float maxRamBudget = 8.2f * engineFrac * massFactor * altFactor;
+                    appliedAccel = Mathf.Min(shortfall * rampIn, maxRamBudget);
+                }
+            }
+
+            lastSupersonicRamAccel = appliedAccel;
+            if (Mathf.Abs(appliedAccel) > 1e-4f)
+            {
+                ApplyUniformAirframeAcceleration(vDir * appliedAccel);
             }
         }
 
@@ -26674,11 +28003,12 @@ map_Kd F4E_Paintkit_Base.png
                 SetMaterialEmission(matFloodLens, Color.Lerp(new Color(0.06f, 0.01f, 0.01f), new Color(2.20f, 0.32f, 0.12f), smoothNightFactor) * busMul);
                 SetFloodLights(smoothNightFactor > 0.02f && !elecDead && !shortFlickerOff, smoothNightFactor * 0.95f * busMul);
 
-                SetMaterialEmission(matSideConsole, Color.Lerp(Color.black, new Color(0.55f, 0.22f, 0.09f), smoothNightFactor) * busMul);
+                bool nightBacklightActive = smoothNightFactor > 0.02f;
                 Color panelNightEmit = Color.Lerp(Color.black, new Color(0.55f, 0.22f, 0.09f), smoothNightFactor) * busMul;
-                SetMaterialEmission(matMainPanel, panelNightEmit);
+                SetPanelBacklightEmission(matSideConsole, panelNightEmit, nightBacklightActive);
+                SetPanelBacklightEmission(matMainPanel, panelNightEmit, nightBacklightActive);
                 // Half-dead lower sub-panel backlight at moderate avionics damage
-                SetMaterialEmission(matSubPanel, panelNightEmit * (dmg01 >= 0.42f ? (Mathf.Sin(Time.time * 41f) > 0.65f ? 0.45f : 0f) : 1f));
+                SetPanelBacklightEmission(matSubPanel, panelNightEmit * (dmg01 >= 0.42f ? (Mathf.Sin(Time.time * 41f) > 0.65f ? 0.45f : 0f) : 1f), nightBacklightActive);
             }
 
             float fLvl = aircraft.fuelLevel;
@@ -26907,6 +28237,25 @@ map_Kd F4E_Paintkit_Base.png
             if (mat != null && mat.HasProperty("_EmissionColor"))
             {
                 mat.SetColor("_EmissionColor", color);
+            }
+        }
+
+        private static void SetPanelBacklightEmission(Material mat, Color color, bool nightActive)
+        {
+            if (mat == null) return;
+            // Nuclear Option strips (_NORMALMAP + _EMISSION) from URP/Lit: keep exactly one enabled at a time.
+            if (nightActive)
+            {
+                if (mat.IsKeywordEnabled("_NORMALMAP")) mat.DisableKeyword("_NORMALMAP");
+                if (!mat.IsKeywordEnabled("_EMISSION")) mat.EnableKeyword("_EMISSION");
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", color);
+            }
+            else
+            {
+                if (mat.IsKeywordEnabled("_EMISSION")) mat.DisableKeyword("_EMISSION");
+                if (mat.HasProperty("_BumpMap") && mat.GetTexture("_BumpMap") != null && !mat.IsKeywordEnabled("_NORMALMAP"))
+                    mat.EnableKeyword("_NORMALMAP");
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
             }
         }
 
@@ -29000,4 +30349,5 @@ map_Kd F4E_Paintkit_Base.png
             if (mirrorMatRight != null)  Destroy(mirrorMatRight);
         }
     }
+
 }

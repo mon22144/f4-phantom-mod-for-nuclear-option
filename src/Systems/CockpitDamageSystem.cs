@@ -6083,7 +6083,10 @@ namespace F4PhantomMod
                 var dmgCtrl = __instance.aircraft.GetComponent<F4CockpitDamageController>();
                 dmgCtrl?.NotifyDamageHit(__instance.aircraft.cockpit, total, pierceDamage, blastDamage, isPilotHit: true);
                 var wsoCtrl = __instance.aircraft.GetComponent<F4WsoVoiceController>();
-                wsoCtrl?.NotifyDamageHit(__instance.aircraft.cockpit, total, fireDamage, isPilotHit: true);
+                bool isFrontPilot = __instance.aircraft.pilots != null &&
+                                    __instance.aircraft.pilots.Length > 0 &&
+                                    __instance == __instance.aircraft.pilots[0];
+                wsoCtrl?.NotifyDamageHit(__instance.aircraft.cockpit, total, fireDamage, isPilotHit: true, isFrontPilotHit: isFrontPilot);
             }
             catch { }
         }
