@@ -70,10 +70,9 @@ namespace F4PhantomMod
 
                 BuildPaveSpike3DVisuals(podRoot.transform, podRoot.layer);
 
-                var netId = podRoot.AddComponent<NetworkIdentity>();
-                netId.PrefabHash = (PaveSpikeJsonKey + "_prefab_v1").GetHashCode();
-                netId.ClearNetworkBehaviourCache();
-                Traverse.Create(netId).Field("_hasSpawned").SetValue(false);
+                // Vanilla WeaponMount prefabs must NOT carry a nested Mirage NetworkIdentity
+                foreach (var nid in podRoot.GetComponentsInChildren<NetworkIdentity>(true))
+                    if (nid != null) UnityEngine.Object.DestroyImmediate(nid);
 
                 WeaponInfo podInfo = UnityEngine.Object.Instantiate(srcMount.info);
                 podInfo.name = "AN_ASQ153_PaveSpike_Info";
@@ -105,6 +104,8 @@ namespace F4PhantomMod
                 newMount.jsonKey = PaveSpikeJsonKey;
                 newMount.info = podInfo;
                 newMount.ammo = 1;
+                Traverse.Create(newMount).Field("disabled").SetValue(false);
+                Traverse.Create(newMount).Field("isEventContent").SetValue(false);
                 newMount.emptyMass = 190f; // Authentic 420 lb AN/ASQ-153 pod mass
                 newMount.mass = 190f;
                 newMount.emptyDrag = 0.032f;
@@ -212,6 +213,8 @@ namespace F4PhantomMod
                     if (ap != null) UnityEngine.Object.DestroyImmediate(ap);
                 foreach (var rb in jamRoot.GetComponentsInChildren<Rigidbody>(true))
                     if (rb != null) UnityEngine.Object.DestroyImmediate(rb);
+                foreach (var nid in jamRoot.GetComponentsInChildren<NetworkIdentity>(true))
+                    if (nid != null) UnityEngine.Object.DestroyImmediate(nid);
 
                 // Hide donor external pod shell meshes (keep AudioSource / ParticleSystem / LineRenderer / JammingPod intact)
                 foreach (var r in jamRoot.GetComponentsInChildren<Renderer>(true))
@@ -260,6 +263,8 @@ namespace F4PhantomMod
                 newMount.mountName = F4GJammerMountName;
                 newMount.info = jamInfo;
                 newMount.ammo = 1;
+                Traverse.Create(newMount).Field("disabled").SetValue(false);
+                Traverse.Create(newMount).Field("isEventContent").SetValue(false);
                 newMount.emptyMass = 260f;
                 newMount.mass = 260f;
                 newMount.emptyCost = 2.5f;
@@ -292,6 +297,2775 @@ namespace F4PhantomMod
             {
                 Plugin.Log.LogWarning("[F-4G Jammer] Failed to create mount: " + ex);
                 return null;
+            }
+        }
+
+        // =========================================================================
+        // 1C. SUU-23/A EXTERNAL 20MM VULCAN GUN POD (CENTERLINE & INNER WING PYLONS)
+        // =========================================================================
+        internal const string Suu23GunPodJsonKey = "F4E_SUU23A_GunPod";
+        internal const string Suu23GunPodMountName = "SUU-23/A 20mm Vulcan Pod";
+        internal const int Suu23AmmoCount = 1200;
+        internal const float Suu23FireRateRpm = 6000f;
+
+        private static WeaponMount CachedSuu23GunPodMount;
+        private static Texture2D CachedSuu23AlbedoTex;
+        private static Texture2D CachedSuu23NormalTex;
+        private static Texture2D CachedSuu23PerfAlbedoTex;
+        private static Texture2D CachedSuu23PerfNormalTex;
+
+        internal static bool IsSuu23GunPodMount(WeaponMount m)
+        {
+            if (m == null) return false;
+            if (string.Equals(m.jsonKey, Suu23GunPodJsonKey, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(m.name) && m.name.IndexOf("F4E_SUU23A", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(m.mountName) && m.mountName.IndexOf("SUU-23", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        private static void GetOrCreateSuu23Textures(out Texture2D albedo, out Texture2D normalMap)
+        {
+            if (CachedSuu23AlbedoTex != null && CachedSuu23NormalTex != null)
+            {
+                albedo = CachedSuu23AlbedoTex;
+                normalMap = CachedSuu23NormalTex;
+                return;
+            }
+
+            // 1024x512 crisp USAF SUU-23/A matte Light Gull Grey PBR texture (matching real pod louvers, seams & red stencil box!)
+            const int W = 1024;
+            const int H = 512;
+            var alb = new Texture2D(W, H, TextureFormat.RGBA32, true, false)
+            {
+                name = "F4E_Suu23_AlbedoTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var nrm = new Texture2D(W, H, TextureFormat.RGBA32, true, true)
+            {
+                name = "F4E_Suu23_NormalTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var colPx = new Color32[W * H];
+            var heightBuf = new float[W * H];
+
+            for (int y = 0; y < H; y++)
+            {
+                float v = y / (float)H; // 0.75 = port (-X), 0.50 = belly (-Y), 0.25 = starboard (+X), 0/1 = top (+Y)
+                for (int x = 0; x < W; x++)
+                {
+                    float u = x / (float)W; // 0 = front shoulder (+Z = +1.46m), 1 = tail tip (-Z = -2.44m)
+
+                    int hHash = ((x * 73856093) ^ (y * 19349663)) & 0xFF;
+                    float grain = (hHash / 255f - 0.5f) * 0.024f;
+
+                    // Authentic uniform matte USAF Light Gull Grey (FS 36440) across the entire pod & tailcone
+                    float r = 0.675f + grain;
+                    float g = 0.695f + grain;
+                    float b = 0.688f + grain;
+                    float hVal = 0.50f;
+
+                    // Subtle section-to-section metallic sheet tonal shift
+                    if (u > 0.68f) { r += 0.015f; g += 0.014f; b += 0.012f; }      // aft ogive tailcone section
+                    else if (u < 0.14f) { r -= 0.018f; g -= 0.018f; b -= 0.016f; } // forward nose transition
+
+                    // Subtle cordite / gun-gas weathering right at the forward edge behind the blast hood
+                    if (u < 0.09f)
+                    {
+                        float soot = Mathf.Pow(1f - u / 0.09f, 1.7f) * 0.11f;
+                        r -= soot; g -= soot; b -= soot;
+                    }
+
+                    // Authentic SUU-23/A circumferential structural drum splice joints & flush rivet rows
+                    // u=0.06 (fwd blast collar), 0.24 (fwd bay), 0.45 (center drum ring), 0.68 (aft tailcone splice)
+                    float[] seamUs = { 0.055f, 0.235f, 0.455f, 0.685f };
+                    for (int si = 0; si < seamUs.Length; si++)
+                    {
+                        float du = Mathf.Abs(u - seamUs[si]);
+                        if (du < 0.0026f)
+                        {
+                            float k = 1f - du / 0.0026f;
+                            r -= 0.24f * k; g -= 0.24f * k; b -= 0.24f * k;
+                            hVal -= 0.34f * k;
+                        }
+                        else if (Mathf.Abs(du - 0.0075f) < 0.0018f && ((y % 10) < 3))
+                        {
+                            r -= 0.08f; g -= 0.08f; b -= 0.08f;
+                            hVal += 0.14f;
+                        }
+                    }
+
+                    // Subtle longitudinal access door panel seams along port & starboard flanks
+                    float[] seamVs = { 0.15f, 0.35f, 0.65f, 0.85f };
+                    for (int vi = 0; vi < seamVs.Length; vi++)
+                    {
+                        float dv = Mathf.Abs(v - seamVs[vi]);
+                        if (dv < 0.0024f && u > 0.06f && u < 0.685f)
+                        {
+                            float k = 1f - dv / 0.0024f;
+                            r -= 0.14f * k; g -= 0.14f * k; b -= 0.14f * k;
+                            hVal -= 0.20f * k;
+                        }
+                    }
+
+                    // 1. Authentic Forward Lower-Flank Vertical Cooling Louver Bank (9 crisp dark slots, both sides!)
+                    // Placed right where real SUU-23/A vents sit: u in [0.105..0.195], lower-side v in [0.33..0.44] (stbd) & [0.56..0.67] (port)
+                    bool inFwdLouverStbd = (u >= 0.105f && u <= 0.195f && v >= 0.325f && v <= 0.435f);
+                    bool inFwdLouverPort = (u >= 0.105f && u <= 0.195f && v >= 0.565f && v <= 0.675f);
+                    if (inFwdLouverStbd || inFwdLouverPort)
+                    {
+                        float localU = (u - 0.105f) / 0.090f; // 0..1 across 9 slots
+                        float slotFrac = Mathf.Repeat(localU * 9.0f, 1.0f);
+                        if (slotFrac > 0.24f && slotFrac < 0.64f)
+                        {
+                            // Crisp recessed dark louver opening with slight raised bright lip on leading edge
+                            r = 0.14f; g = 0.15f; b = 0.16f;
+                            hVal = 0.10f;
+                        }
+                        else if (slotFrac >= 0.64f && slotFrac < 0.78f)
+                        {
+                            r += 0.04f; g += 0.04f; b += 0.04f;
+                            hVal = 0.62f;
+                        }
+                    }
+
+                    // 2. Authentic Mid-Lower Secondary Cooling Louver Row (2x4 smaller vertical vents, u in [0.27..0.39])
+                    bool inMidLouverStbd = (u >= 0.270f && u <= 0.385f && v >= 0.345f && v <= 0.415f);
+                    bool inMidLouverPort = (u >= 0.270f && u <= 0.385f && v >= 0.585f && v <= 0.655f);
+                    if (inMidLouverStbd || inMidLouverPort)
+                    {
+                        float localU = (u - 0.270f) / 0.115f;
+                        bool inGap = (localU > 0.44f && localU < 0.56f);
+                        if (!inGap)
+                        {
+                            float slotFrac = Mathf.Repeat(localU * 9.0f, 1.0f);
+                            if (slotFrac > 0.28f && slotFrac < 0.64f)
+                            {
+                                r = 0.15f; g = 0.16f; b = 0.17f;
+                                hVal = 0.14f;
+                            }
+                        }
+                    }
+
+                    // 3. Authentic Mid-Body Flush Diagonal Recessed Gas/Drain Port (just aft of center seam, both sides!)
+                    float portDiag = (u - 0.478f) * 3.8f + (v - 0.75f) * 1.1f;
+                    float stbdDiag = (u - 0.478f) * 3.8f - (v - 0.25f) * 1.1f;
+                    bool inPortSlot = (u > 0.464f && u < 0.494f && v > 0.715f && v < 0.785f && Mathf.Abs(portDiag) < 0.022f);
+                    bool inStbdSlot = (u > 0.464f && u < 0.494f && v > 0.215f && v < 0.285f && Mathf.Abs(stbdDiag) < 0.022f);
+                    if (inPortSlot || inStbdSlot)
+                    {
+                        r = 0.10f; g = 0.105f; b = 0.11f;
+                        hVal = 0.08f;
+                    }
+
+                    // 4. Authentic USAF Red-Bordered White Stencil Warning Box on Forward-Mid Flanks (like real museum/USAF SUU-23/A!)
+                    bool inWarnPort = (u >= 0.246f && u <= 0.292f && v >= 0.715f && v <= 0.795f);
+                    bool inWarnStbd = (u >= 0.246f && u <= 0.292f && v >= 0.205f && v <= 0.285f);
+                    if (inWarnPort || inWarnStbd)
+                    {
+                        float vc = inWarnPort ? 0.755f : 0.245f;
+                        float eu = Mathf.Min(u - 0.246f, 0.292f - u);
+                        float ev = Mathf.Min(v - (vc - 0.040f), (vc + 0.040f) - v);
+                        if (eu < 0.0045f || ev < 0.0065f)
+                        {
+                            // Crisp USAF warning red outline
+                            r = 0.68f + grain * 0.4f;
+                            g = 0.12f + grain * 0.2f;
+                            b = 0.10f + grain * 0.2f;
+                        }
+                        else
+                        {
+                            // Off-white stencil field
+                            r = 0.84f + grain * 0.5f;
+                            g = 0.85f + grain * 0.5f;
+                            b = 0.83f + grain * 0.5f;
+                        }
+                    }
+
+                    // Subtle underside grime & oil streak along belly (v ~ 0.50)
+                    float bellyDist = Mathf.Abs(v - 0.50f);
+                    if (bellyDist < 0.15f)
+                    {
+                        float dirt = (1f - bellyDist / 0.15f) * 0.065f;
+                        r -= dirt; g -= dirt; b -= dirt * 0.9f;
+                    }
+
+                    int idx = y * W + x;
+                    heightBuf[idx] = hVal;
+                    colPx[idx] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            var nrmPx = new Color32[W * H];
+            for (int y = 0; y < H; y++)
+            {
+                int ym = (y - 1 + H) % H;
+                int yp = (y + 1) % H;
+                for (int x = 0; x < W; x++)
+                {
+                    int xm = (x - 1 + W) % W;
+                    int xp = (x + 1) % W;
+                    float dx = (heightBuf[y * W + xp] - heightBuf[y * W + xm]) * 2.8f;
+                    float dy = (heightBuf[yp * W + x] - heightBuf[ym * W + x]) * 2.8f;
+                    Vector3 n = new Vector3(-dx, -dy, 1f).normalized;
+                    nrmPx[y * W + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            alb.SetPixels32(colPx);
+            alb.Apply(true, true);
+            nrm.SetPixels32(nrmPx);
+            nrm.Apply(true, true);
+
+            CachedSuu23AlbedoTex = alb;
+            CachedSuu23NormalTex = nrm;
+            albedo = alb;
+            normalMap = nrm;
+        }
+
+        private static void GetOrCreateSuu23PerforatedMuzzleTextures(out Texture2D albedo, out Texture2D normalMap)
+        {
+            if (CachedSuu23PerfAlbedoTex != null && CachedSuu23PerfNormalTex != null)
+            {
+                albedo = CachedSuu23PerfAlbedoTex;
+                normalMap = CachedSuu23PerfNormalTex;
+                return;
+            }
+
+            // Authentic SUU-23/A perforated cylindrical rotary muzzle blast diffuser sleeve (staggered circular holes!)
+            const int W = 256;
+            const int H = 256;
+            var alb = new Texture2D(W, H, TextureFormat.RGBA32, true, false)
+            {
+                name = "F4E_Suu23_PerfAlbedoTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var nrm = new Texture2D(W, H, TextureFormat.RGBA32, true, true)
+            {
+                name = "F4E_Suu23_PerfNormalTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var colPx = new Color32[W * H];
+            var hBuf = new float[W * H];
+
+            for (int y = 0; y < H; y++)
+            {
+                float v = y / (float)H;
+                for (int x = 0; x < W; x++)
+                {
+                    float u = x / (float)W; // axial along muzzle sleeve (0 = front rim, 1 = aft collar)
+                    float r = 0.25f, g = 0.26f, b = 0.28f;
+                    float hVal = 0.55f;
+
+                    // 4 staggered axial rings x 12 circumferential circular blast perforations (u in 0.14..0.86)
+                    if (u > 0.12f && u < 0.88f)
+                    {
+                        float rowF = (u - 0.12f) / 0.76f * 4.0f;
+                        int rowIdx = Mathf.Clamp(Mathf.FloorToInt(rowF), 0, 3);
+                        float rowFrac = rowF - rowIdx - 0.5f;
+                        float colShift = (rowIdx % 2 == 1) ? 0.5f : 0f;
+                        float colF = Mathf.Repeat(v * 12.0f + colShift, 1.0f) - 0.5f;
+                        // Aspect-corrected circular blast hole
+                        float dist = Mathf.Sqrt((rowFrac * 1.15f) * (rowFrac * 1.15f) + (colF * 1.05f) * (colF * 1.05f));
+                        if (dist < 0.28f)
+                        {
+                            r = 0.035f; g = 0.038f; b = 0.042f;
+                            hVal = 0.05f;
+                        }
+                        else if (dist < 0.35f)
+                        {
+                            // Chamfered machined hole bevel
+                            r = 0.34f; g = 0.35f; b = 0.37f;
+                            hVal = 0.38f;
+                        }
+                    }
+
+                    // Machined solid front & rear clamp bands
+                    if (u <= 0.11f || u >= 0.89f)
+                    {
+                        r = 0.32f; g = 0.33f; b = 0.36f;
+                        hVal = 0.68f;
+                    }
+
+                    int idx = y * W + x;
+                    hBuf[idx] = hVal;
+                    colPx[idx] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            var nrmPx = new Color32[W * H];
+            for (int y = 0; y < H; y++)
+            {
+                int ym = (y - 1 + H) % H;
+                int yp = (y + 1) % H;
+                for (int x = 0; x < W; x++)
+                {
+                    int xm = (x - 1 + W) % W;
+                    int xp = (x + 1) % W;
+                    float dx = (hBuf[y * W + xp] - hBuf[y * W + xm]) * 3.0f;
+                    float dy = (hBuf[yp * W + x] - hBuf[ym * W + x]) * 3.0f;
+                    Vector3 n = new Vector3(-dx, -dy, 1f).normalized;
+                    nrmPx[y * W + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            alb.SetPixels32(colPx);
+            alb.Apply(true, true);
+            nrm.SetPixels32(nrmPx);
+            nrm.Apply(true, true);
+
+            CachedSuu23PerfAlbedoTex = alb;
+            CachedSuu23PerfNormalTex = nrm;
+            albedo = alb;
+            normalMap = nrm;
+        }
+
+        /// <summary>
+        /// Builds the authentic asymmetric sculpted SUU-23/A "duckbill" forward blast hood shell
+        /// (outer painted cowl, dark recessed interior lining, or smooth front bevel lip).
+        /// </summary>
+        private static Mesh BuildSuu23DuckbillMesh(string meshName, bool innerLining, bool frontBevelLip)
+        {
+            const int segs = 36;
+            const int rings = 10;
+            const float wallThick = 0.013f;
+
+            Vector3 EvalPoint(float u, float theta, bool inner)
+            {
+                float rx = -Mathf.Sin(theta);
+                float ry = Mathf.Cos(theta);
+                float topWeight = 0.5f * (1f + ry); // 1 at top (+Y), 0.5 at sides, 0 at bottom (-Y)
+                float hoodProfile = Mathf.Pow(topWeight, 1.38f);
+
+                // Smooth swept front rim: upper duckbill extends to Z=+2.26m, lower blast mouth scoops back to Z=+1.72m!
+                float zAft = 1.38f;
+                float zFront = Mathf.Lerp(1.72f, 2.26f, hoodProfile);
+                float z = Mathf.Lerp(zAft, zFront, u);
+
+                // Smooth aerodynamic neck taper hugging the perforated rotary muzzle diffuser
+                float uCurve = Mathf.SmoothStep(0f, 1f, u);
+                float rAft = 0.184f;
+                float rFront = Mathf.Lerp(0.118f, 0.095f, hoodProfile);
+                float r = Mathf.Lerp(rAft, rFront, uCurve);
+                if (inner) r = Mathf.Max(0.065f, r - wallThick);
+
+                // Gentle upward arch of the centerline so the duckbill hood caps tightly above the rotary muzzle
+                float yCenter = Mathf.Lerp(0.0f, 0.014f, uCurve);
+                // Slightly widen the lower-cheek transition for authentic bulbous SUU-23/A blast mouth contour
+                float xScale = Mathf.Lerp(1.0f, Mathf.Lerp(1.06f, 0.96f, hoodProfile), uCurve);
+
+                return new Vector3(rx * r * xScale, yCenter + ry * r, z);
+            }
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            int stride = segs + 1;
+
+            if (frontBevelLip)
+            {
+                // Connects outer rim (u=1, outer) -> rounded tip -> inner rim (u=1, inner)
+                for (int ri = 0; ri < 3; ri++)
+                {
+                    for (int s = 0; s <= segs; s++)
+                    {
+                        float frac = s / (float)segs;
+                        float theta = frac * Mathf.PI * 2f;
+                        Vector3 pOut = EvalPoint(1f, theta, false);
+                        Vector3 pIn = EvalPoint(1f, theta, true);
+                        Vector3 p;
+                        if (ri == 0) p = pOut;
+                        else if (ri == 2) p = pIn;
+                        else p = (pOut + pIn) * 0.5f + new Vector3(0f, 0f, 0.008f);
+                        verts.Add(p);
+                        uvs.Add(new Vector2(ri * 0.5f, frac));
+                    }
+                }
+                for (int ri = 0; ri < 2; ri++)
+                {
+                    for (int s = 0; s < segs; s++)
+                    {
+                        int a = ri * stride + s;
+                        int b = a + 1;
+                        int c = (ri + 1) * stride + s;
+                        int d = c + 1;
+                        tris.Add(a); tris.Add(b); tris.Add(c);
+                        tris.Add(b); tris.Add(d); tris.Add(c);
+                    }
+                }
+            }
+            else
+            {
+                for (int ri = 0; ri <= rings; ri++)
+                {
+                    float u = ri / (float)rings;
+                    for (int s = 0; s <= segs; s++)
+                    {
+                        float frac = s / (float)segs;
+                        float theta = frac * Mathf.PI * 2f;
+                        verts.Add(EvalPoint(u, theta, innerLining));
+                        uvs.Add(new Vector2(1f - u, 1f - frac));
+                    }
+                }
+                for (int ri = 0; ri < rings; ri++)
+                {
+                    for (int s = 0; s < segs; s++)
+                    {
+                        int a = ri * stride + s;
+                        int b = a + 1;
+                        int c = (ri + 1) * stride + s;
+                        int d = c + 1;
+                        if (!innerLining)
+                        {
+                            tris.Add(a); tris.Add(b); tris.Add(c);
+                            tris.Add(b); tris.Add(d); tris.Add(c);
+                        }
+                        else
+                        {
+                            tris.Add(a); tris.Add(c); tris.Add(b);
+                            tris.Add(b); tris.Add(c); tris.Add(d);
+                        }
+                    }
+                }
+            }
+
+            var mesh = new Mesh { name = meshName };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0, true);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void BuildSuu23GunPod3DVisuals(Transform podRoot, int layer, out Transform visRootOut, out Transform barrelSpinOut)
+        {
+            GetOrCreateSuu23Textures(out Texture2D podAlb, out Texture2D podNrm);
+            GetOrCreateSuu23PerforatedMuzzleTextures(out Texture2D perfAlb, out Texture2D perfNrm);
+
+            // All material & GameObject names start with "F4E_Suu23_" so ApplyF4Livery never overwrites them!
+            Material matBody = CreateColdWarTexturedMat(
+                "F4E_Suu23_BodyMat",
+                podAlb,
+                podNrm,
+                Color.white,
+                metallic: 0.14f,
+                smoothness: 0.32f,
+                bumpScale: 1.0f);
+            Material matHoodOuter = CreateColdWarLitMat("F4E_Suu23_HoodOuterMat", new Color(0.64f, 0.66f, 0.655f, 1f), 0.18f, 0.34f);
+            Material matHoodInner = CreateColdWarLitMat("F4E_Suu23_HoodInnerMat", new Color(0.11f, 0.115f, 0.125f, 1f), 0.45f, 0.28f);
+            Material matPylon = CreateColdWarLitMat("F4E_Suu23_PylonMat", new Color(0.62f, 0.64f, 0.635f, 1f), 0.20f, 0.34f);
+            Material matTitanium = CreateColdWarLitMat("F4E_Suu23_TitaniumMat", new Color(0.55f, 0.58f, 0.61f, 1f), 0.78f, 0.58f);
+            Material matPerfMuzzle = CreateColdWarTexturedMat(
+                "F4E_Suu23_PerfMuzzleMat",
+                perfAlb,
+                perfNrm,
+                Color.white,
+                metallic: 0.80f,
+                smoothness: 0.54f,
+                bumpScale: 1.2f);
+            Material matBarrelSteel = CreateColdWarLitMat("F4E_Suu23_BarrelSteelMat", new Color(0.18f, 0.19f, 0.21f, 1f), 0.86f, 0.58f);
+            Material matDark = CreateColdWarLitMat("F4E_Suu23_DarkMat", new Color(0.05f, 0.055f, 0.062f, 1f), 0.38f, 0.24f);
+
+            // Snug mount 0.295m below hardpoint pivot -> sleek under-pylon fit with full LAU-7 & runway clearance!
+            var visRoot = new GameObject("F4E_Suu23_VisualRoot") { layer = layer };
+            visRoot.transform.SetParent(podRoot, false);
+            visRoot.transform.localPosition = new Vector3(0f, -0.295f, 0f);
+            visRoot.transform.localRotation = Quaternion.identity;
+            visRootOut = visRoot.transform;
+
+            void AddPart(Transform parent, string name, Mesh mesh, Material mat, Vector3 lpos, Quaternion lrot)
+            {
+                var go = new GameObject(name) { layer = layer };
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = lpos;
+                go.transform.localRotation = lrot;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+            }
+
+            // 1. Authentic Sleek Long SUU-23/A Cylindrical Fuselage + Pointed Parabolic Ogive Tailcone
+            //    Overall length 4.70m (Z = -2.44m .. +2.26m), diameter 0.456m (R = 0.228m) -> true 10.3:1 sleek real SUU-23/A silhouette!
+            var bodyProfile = new (float z, float r)[]
+            {
+                (-2.44f, 0.002f),
+                (-2.38f, 0.032f),
+                (-2.22f, 0.084f),
+                (-2.00f, 0.136f),
+                (-1.74f, 0.178f),
+                (-1.46f, 0.208f),
+                (-1.20f, 0.224f),
+                (-1.02f, 0.228f),
+                ( 0.86f, 0.228f),
+                ( 1.06f, 0.222f),
+                ( 1.24f, 0.206f),
+                ( 1.38f, 0.184f),
+                ( 1.46f, 0.168f),
+                ( 1.46f, 0.002f)
+            };
+            AddPart(visRoot.transform, "F4E_Suu23_MainBody", BuildRevolutionMesh("F4E_Suu23_BodyMesh", bodyProfile, 36), matBody, Vector3.zero, Quaternion.identity);
+
+            // 2. Iconic Asymmetric Sculpted SUU-23/A Upper "Duckbill" Blast Deflector Hood + Dark Recessed Interior Lining + Bevel Lip!
+            AddPart(visRoot.transform, "F4E_Suu23_DuckbillOuter", BuildSuu23DuckbillMesh("F4E_Suu23_DuckbillOuterMesh", innerLining: false, frontBevelLip: false), matHoodOuter, Vector3.zero, Quaternion.identity);
+            AddPart(visRoot.transform, "F4E_Suu23_DuckbillInner", BuildSuu23DuckbillMesh("F4E_Suu23_DuckbillInnerMesh", innerLining: true, frontBevelLip: false), matHoodInner, Vector3.zero, Quaternion.identity);
+            AddPart(visRoot.transform, "F4E_Suu23_DuckbillLip", BuildSuu23DuckbillMesh("F4E_Suu23_DuckbillLipMesh", innerLining: false, frontBevelLip: true), matHoodInner, Vector3.zero, Quaternion.identity);
+
+            // Pitch-black interior receiver bulkhead inside the open lower blast cavity
+            AddPart(visRoot.transform, "F4E_Suu23_ReceiverBack", BuildFlatDiscMesh("F4E_Suu23_ReceiverBackMesh", 1.50f, 0.004f, 0.156f, 28, facingPlusZ: true), matDark, Vector3.zero, Quaternion.identity);
+
+            // 3. Authentic Dorsal Forward Ram-Air Cooling Intake Scoop (sits right atop the nose shoulder behind the duckbill!)
+            Vector3[] TopScoopRing(float z, float halfW, float yBot, float yTop) => new[]
+            {
+                new Vector3(-halfW,        yBot, z),
+                new Vector3( halfW,        yBot, z),
+                new Vector3( halfW * 0.72f, yTop, z),
+                new Vector3(-halfW * 0.72f, yTop, z)
+            };
+            var topScoopSections = new[]
+            {
+                TopScoopRing(1.02f, 0.030f, 0.210f, 0.222f),
+                TopScoopRing(1.24f, 0.072f, 0.190f, 0.244f),
+                TopScoopRing(1.50f, 0.078f, 0.160f, 0.236f),
+                TopScoopRing(1.56f, 0.076f, 0.155f, 0.230f)
+            };
+            AddPart(visRoot.transform, "F4E_Suu23_TopCoolingScoop", BuildLoftedPrismMesh("F4E_Suu23_TopScoopMesh", topScoopSections), matHoodOuter, Vector3.zero, Quaternion.identity);
+
+            // Recessed dark scoop throat + center vertical splitter vane inside the dorsal cooling scoop
+            var scoopDetailMb = new CockpitMeshBuilder();
+            scoopDetailMb.AxisBox(new Vector3(0f, 0.194f, 1.560f), new Vector3(0.118f, 0.052f, 0.014f));
+            AddPart(visRoot.transform, "F4E_Suu23_TopScoopThroat", scoopDetailMb.ToMesh("F4E_Suu23_ScoopThroatMesh"), matDark, Vector3.zero, Quaternion.identity);
+
+            var scoopVaneMb = new CockpitMeshBuilder();
+            scoopVaneMb.AxisBox(new Vector3(0f, 0.194f, 1.566f), new Vector3(0.010f, 0.052f, 0.022f));
+            AddPart(visRoot.transform, "F4E_Suu23_TopScoopVane", scoopVaneMb.ToMesh("F4E_Suu23_ScoopVaneMesh"), matHoodOuter, Vector3.zero, Quaternion.identity);
+
+            // 4. Sleek Long Sculpted F-4 MAU-12 Pylon Adapter Beam & Twin Circular Sway-Brace Pads (matching real F-4 SUU-23/A pylon!)
+            Vector3[] PylonRing(float z, float wBot, float wTop, float yBot, float yTop) => new[]
+            {
+                new Vector3(-wBot, yBot, z),
+                new Vector3( wBot, yBot, z),
+                new Vector3( wTop, yTop, z),
+                new Vector3(-wTop, yTop, z)
+            };
+            var pylonSections = new[]
+            {
+                PylonRing(-0.96f, 0.018f, 0.008f, 0.214f, 0.242f),
+                PylonRing(-0.62f, 0.048f, 0.036f, 0.214f, 0.318f),
+                PylonRing( 0.64f, 0.048f, 0.036f, 0.214f, 0.318f),
+                PylonRing( 0.88f, 0.022f, 0.012f, 0.214f, 0.278f)
+            };
+            AddPart(visRoot.transform, "F4E_Suu23_PylonSaddle", BuildLoftedPrismMesh("F4E_Suu23_SaddleMesh", pylonSections), matPylon, Vector3.zero, Quaternion.identity);
+
+            // Twin suspension lugs + 4 authentic circular sway-brace contact feet clamping onto upper cylinder shoulders
+            var hwTitMb = new CockpitMeshBuilder();
+            var hwDarkMb = new CockpitMeshBuilder();
+            float[] braceZs = { 0.34f, -0.34f };
+            for (int bi = 0; bi < braceZs.Length; bi++)
+            {
+                float bz = braceZs[bi];
+                hwTitMb.AxisBox(new Vector3(0f, 0.320f, bz), new Vector3(0.028f, 0.032f, 0.068f)); // suspension lug
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    // Diagonal sway-brace arm + circular contact pad flush on pod upper shoulder
+                    hwTitMb.TaperedCylinderBetween(
+                        new Vector3(side * 0.038f, 0.276f, bz),
+                        new Vector3(side * 0.110f, 0.205f, bz),
+                        0.016f, 0.018f, 10);
+                    hwDarkMb.CylinderBetween(
+                        new Vector3(side * 0.104f, 0.212f, bz),
+                        new Vector3(side * 0.122f, 0.194f, bz),
+                        0.026f, 12);
+                }
+            }
+            AddPart(visRoot.transform, "F4E_Suu23_HardwareTit", hwTitMb.ToMesh("F4E_Suu23_HWTitMesh"), matTitanium, Vector3.zero, Quaternion.identity);
+            AddPart(visRoot.transform, "F4E_Suu23_HardwareDark", hwDarkMb.ToMesh("F4E_Suu23_HWDarkMesh"), matDark, Vector3.zero, Quaternion.identity);
+
+            // 5. Authentic Short Perforated Rotary GAU-4/A Muzzle Blast Diffuser & 6-Bore Front Face (tucked snugly under the duckbill hood!)
+            var spinGo = new GameObject("F4E_Suu23_BarrelSpin") { layer = layer };
+            spinGo.transform.SetParent(visRoot.transform, false);
+            spinGo.transform.localPosition = new Vector3(0f, -0.008f, 1.50f);
+            spinGo.transform.localRotation = Quaternion.identity;
+            barrelSpinOut = spinGo.transform;
+
+            // Inner 6-barrel cluster & mid-guide ring visible inside the lower scooped blast opening (Z_local = 0.00 .. 0.36 -> Z_pod = 1.50 .. 1.86)
+            var barrelsMb = new CockpitMeshBuilder();
+            barrelsMb.CylinderBetween(new Vector3(0f, 0f, 0.00f), new Vector3(0f, 0f, 0.68f), 0.019f, 10);
+            const float pitchRadius = 0.044f;
+            for (int bi = 0; bi < 6; bi++)
+            {
+                float ang = bi * (Mathf.PI * 2f / 6f);
+                float bx = Mathf.Cos(ang) * pitchRadius;
+                float by = Mathf.Sin(ang) * pitchRadius;
+                barrelsMb.CylinderBetween(new Vector3(bx, by, 0.00f), new Vector3(bx, by, 0.36f), 0.0155f, 8);
+            }
+            // Inner aft barrel clamp ring
+            barrelsMb.CylinderBetween(new Vector3(0f, 0f, 0.18f), new Vector3(0f, 0f, 0.24f), 0.068f, 18);
+            AddPart(spinGo.transform, "F4E_Suu23_InnerBarrels", barrelsMb.ToMesh("F4E_Suu23_InnerBarrelsMesh"), matBarrelSteel, Vector3.zero, Quaternion.identity);
+
+            // Iconic perforated cylindrical rotary muzzle blast diffuser drum (Z_local = 0.32 .. 0.70 -> Z_pod = +1.82 .. +2.20m)
+            var diffuserProf = new (float z, float r)[]
+            {
+                (0.32f, 0.064f),
+                (0.35f, 0.073f),
+                (0.68f, 0.073f),
+                (0.70f, 0.070f),
+                (0.70f, 0.002f)
+            };
+            AddPart(spinGo.transform, "F4E_Suu23_MuzzleDiffuser", BuildRevolutionMesh("F4E_Suu23_DiffuserMesh", diffuserProf, 32), matPerfMuzzle, Vector3.zero, Quaternion.identity);
+
+            // Machined 6-bore + center-pin front muzzle face (exact iconic 7-hole rotary front face from real SUU-23/A photos!)
+            AddPart(spinGo.transform, "F4E_Suu23_MuzzleFaceDisc", BuildFlatDiscMesh("F4E_Suu23_MuzzleFaceMesh", 0.702f, 0.004f, 0.070f, 28, facingPlusZ: true), matTitanium, Vector3.zero, Quaternion.identity);
+            var boresMb = new CockpitMeshBuilder();
+            boresMb.CylinderBetween(new Vector3(0f, 0f, 0.698f), new Vector3(0f, 0f, 0.708f), 0.014f, 10); // center drive socket
+            for (int bi = 0; bi < 6; bi++)
+            {
+                float ang = bi * (Mathf.PI * 2f / 6f);
+                float bx = Mathf.Cos(ang) * pitchRadius;
+                float by = Mathf.Sin(ang) * pitchRadius;
+                boresMb.CylinderBetween(new Vector3(bx, by, 0.698f), new Vector3(bx, by, 0.708f), 0.0145f, 10); // 6 crisp 20mm bores!
+            }
+            AddPart(spinGo.transform, "F4E_Suu23_BarrelBores", boresMb.ToMesh("F4E_Suu23_BoresMesh"), matDark, Vector3.zero, Quaternion.identity);
+        }
+
+        // Shared Gun Pod Boresight Alignment & Clean Single-Leader Rotary Audio System
+        private static AudioClip CachedRotary20mmStart;
+        private static AudioClip CachedRotary20mmSustained;
+        private static AudioClip CachedRotary20mmEnd;
+        private static AudioClip CachedGpu5Start;
+        private static AudioClip CachedGpu5Sustained;
+        private static AudioClip CachedGpu5End;
+        private static UnityEngine.Audio.AudioMixerGroup CachedRotaryMixerGroup;
+
+        private static void AlignGunPodToBoresight(Transform podRoot, Gun gun, bool stripAnimators)
+        {
+            if (podRoot == null) return;
+            podRoot.localRotation = Quaternion.identity;
+            podRoot.localScale = Vector3.one;
+
+            if (stripAnimators)
+            {
+                foreach (var anim in podRoot.GetComponentsInChildren<Animator>(true))
+                    if (anim != null) UnityEngine.Object.DestroyImmediate(anim);
+                foreach (var tur in podRoot.GetComponentsInChildren<Turret>(true))
+                    if (tur != null) UnityEngine.Object.DestroyImmediate(tur);
+            }
+            else
+            {
+                foreach (var anim in podRoot.GetComponentsInChildren<Animator>(true))
+                    if (anim != null) anim.enabled = false;
+            }
+
+            // Reset localRotation to identity along the entire Gun transform chain inside podRoot!
+            // HUDBoresightState reads Gun.transform.forward for the boresight reticle, while Gun.SpawnBullet
+            // fires along muzzle.forward; donor pods like gun_30mm_rotary_pod have a downward-canted Gun transform!
+            foreach (var g in podRoot.GetComponentsInChildren<Gun>(true))
+            {
+                if (g == null) continue;
+                for (Transform p = g.transform; p != null && p != podRoot; p = p.parent)
+                {
+                    p.localRotation = Quaternion.identity;
+                    p.localScale = Vector3.one;
+                }
+            }
+            if (gun != null)
+            {
+                for (Transform p = gun.transform; p != null && p != podRoot; p = p.parent)
+                {
+                    p.localRotation = Quaternion.identity;
+                    p.localScale = Vector3.one;
+                }
+            }
+        }
+
+        private static void PrepareRotaryPodAudioOnPrefab(
+            Gun gun,
+            float targetPitch,
+            float baseVolume,
+            AudioClip fallbackStart,
+            AudioClip fallbackSustained,
+            AudioClip fallbackEnd,
+            out AudioClip resolvedStart,
+            out AudioClip resolvedSustained,
+            out AudioClip resolvedEnd)
+        {
+            resolvedStart = fallbackStart;
+            resolvedSustained = fallbackSustained;
+            resolvedEnd = fallbackEnd;
+            if (gun == null) return;
+
+            var tGun = Traverse.Create(gun);
+            var curStart = tGun.Field("fireStart").GetValue<AudioClip>();
+            var curSust = tGun.Field("fireSustained").GetValue<AudioClip>();
+            var curEnd = tGun.Field("fireEnd").GetValue<AudioClip>();
+
+            if (curSust != null)
+            {
+                resolvedStart = curStart ?? fallbackStart;
+                resolvedSustained = curSust;
+                resolvedEnd = curEnd ?? fallbackEnd;
+            }
+            else
+            {
+                // Donor was a single-shot per-bullet gun (e.g. gun_12.7mm_pod) — upgrade cleanly to rotary looping mode!
+                resolvedStart = fallbackStart;
+                resolvedSustained = fallbackSustained;
+                resolvedEnd = fallbackEnd;
+            }
+
+            tGun.Field("fireStart").SetValue(resolvedStart);
+            tGun.Field("fireSustained").SetValue(resolvedSustained);
+            tGun.Field("fireEnd").SetValue(resolvedEnd);
+            // Clear Mode-A per-shot array so high-RPM rotary pods never spam overlapping PlayOneShot clips per bullet!
+            tGun.Field("fireSounds").SetValue(Array.Empty<AudioClip>());
+            tGun.Field("pitch").SetValue(targetPitch);
+            tGun.Field("startPitch").SetValue(targetPitch * 0.86f);
+            tGun.Field("startPitchMultiplier").SetValue(0.86f);
+            tGun.Field("modifyPitch").SetValue(true);
+            tGun.Field("pitchClimbRate").SetValue(2.6f);
+            tGun.Field("pitchVariation").SetValue(0.01f);
+            tGun.Field("volume").SetValue(baseVolume);
+
+            // Capture vanilla rotary weapon mixer group before touching AudioSources
+            var recoilSrc = tGun.Field("recoilSound").GetValue<AudioSource>();
+            var reloadSrc = tGun.Field("reloadSound").GetValue<AudioSource>();
+            var onGunSources = gun.gameObject.GetComponents<AudioSource>();
+            AudioSource tmpl = null;
+            if (onGunSources != null)
+            {
+                for (int i = 0; i < onGunSources.Length; i++)
+                {
+                    var a = onGunSources[i];
+                    if (a == null) continue;
+                    if (a.outputAudioMixerGroup != null && CachedRotaryMixerGroup == null)
+                        CachedRotaryMixerGroup = a.outputAudioMixerGroup;
+                    if (tmpl == null && a != recoilSrc && a != reloadSrc)
+                        tmpl = a;
+                }
+            }
+            if (tmpl == null)
+            {
+                tmpl = gun.GetComponentsInChildren<AudioSource>(true).FirstOrDefault(a => a != null && a != recoilSrc && a != reloadSrc);
+                if (tmpl != null && tmpl.outputAudioMixerGroup != null && CachedRotaryMixerGroup == null)
+                    CachedRotaryMixerGroup = tmpl.outputAudioMixerGroup;
+            }
+
+            // Strip any recoilSound/reloadSound AudioSources living on gun.gameObject (plus any >2 extra sources)
+            // so Gun.Awake()'s GetComponents<AudioSource>() gets EXACTLY 2 dedicated rotary AudioSources ([0] = transient, [1] = loop)
+            // and registers BOTH cleanly with Unit.RegisterDopplerSound()!
+            if (recoilSrc != null)
+            {
+                tGun.Field("recoilSound").SetValue(null);
+                if (recoilSrc.gameObject == gun.gameObject)
+                    UnityEngine.Object.DestroyImmediate(recoilSrc);
+                else
+                {
+                    recoilSrc.Stop();
+                    recoilSrc.volume = 0f;
+                    recoilSrc.playOnAwake = false;
+                }
+            }
+            if (reloadSrc != null && reloadSrc.gameObject == gun.gameObject)
+            {
+                tGun.Field("reloadSound").SetValue(null);
+                UnityEngine.Object.DestroyImmediate(reloadSrc);
+            }
+
+            onGunSources = gun.gameObject.GetComponents<AudioSource>();
+            if (onGunSources != null && onGunSources.Length > 2)
+            {
+                for (int i = 2; i < onGunSources.Length; i++)
+                {
+                    if (onGunSources[i] != null) UnityEngine.Object.DestroyImmediate(onGunSources[i]);
+                }
+            }
+
+            onGunSources = gun.gameObject.GetComponents<AudioSource>();
+            int curCount = onGunSources != null ? onGunSources.Length : 0;
+            while (curCount < 2)
+            {
+                CreatePodAudioSourceFromTemplate(gun.gameObject, tmpl);
+                curCount++;
+            }
+
+            onGunSources = gun.gameObject.GetComponents<AudioSource>();
+            for (int i = 0; i < onGunSources.Length; i++)
+            {
+                var src = onGunSources[i];
+                if (src == null) continue;
+                src.playOnAwake = false;
+                src.loop = (i == 1);
+                src.clip = (i == 1) ? resolvedSustained : null;
+                if (src.outputAudioMixerGroup == null && CachedRotaryMixerGroup != null)
+                    src.outputAudioMixerGroup = CachedRotaryMixerGroup;
+                src.minDistance = Mathf.Max(src.minDistance, 14f);
+                src.maxDistance = Mathf.Max(src.maxDistance, 1400f);
+            }
+
+            // Silence any stray child AudioSources on the donor pod hierarchy so nothing leaks duplicate sound
+            Transform podRoot = gun.transform.parent != null ? gun.transform.parent : gun.transform;
+            foreach (var extra in podRoot.GetComponentsInChildren<AudioSource>(true))
+            {
+                if (extra == null || extra.gameObject == gun.gameObject) continue;
+                extra.Stop();
+                extra.volume = 0f;
+                extra.playOnAwake = false;
+                extra.enabled = false;
+            }
+
+            // Attach dedicated F4GunPodAudioTag on prefab (configured & picked up by Patch_Gun_F4PodAudio)
+            var audioTag = gun.gameObject.GetComponent<F4GunPodAudioTag>() ?? gun.gameObject.AddComponent<F4GunPodAudioTag>();
+            audioTag.Configure(targetPitch, baseVolume, resolvedStart, resolvedSustained, resolvedEnd);
+
+            // Leave sources null on prefab so Gun.Awake() runs cleanly when spawned onto an aircraft hardpoint
+            tGun.Field("sources").SetValue(null);
+        }
+
+        private static AudioSource CreatePodAudioSourceFromTemplate(GameObject host, AudioSource template)
+        {
+            var src = host.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.spatialBlend = 1.0f;
+            if (template != null)
+            {
+                src.outputAudioMixerGroup = template.outputAudioMixerGroup ?? CachedRotaryMixerGroup;
+                src.rolloffMode = template.rolloffMode;
+                src.minDistance = Mathf.Max(template.minDistance, 14f);
+                src.maxDistance = Mathf.Max(template.maxDistance, 1400f);
+                src.dopplerLevel = template.dopplerLevel;
+                src.spread = template.spread;
+                src.priority = template.priority;
+            }
+            else
+            {
+                src.outputAudioMixerGroup = CachedRotaryMixerGroup;
+                src.rolloffMode = AudioRolloffMode.Logarithmic;
+                src.minDistance = 14f;
+                src.maxDistance = 1600f;
+                src.dopplerLevel = 0.6f;
+            }
+            return src;
+        }
+
+        private static void NormalizeGunPodAudioOnSpawn(
+            Gun spawnedGun,
+            float baseTargetPitch,
+            float baseVolume,
+            AudioClip canonicalStart,
+            AudioClip canonicalSustained,
+            AudioClip canonicalEnd)
+        {
+            if (spawnedGun == null) return;
+
+            var tG = Traverse.Create(spawnedGun);
+            tG.Field("fireSounds").SetValue(Array.Empty<AudioClip>());
+            tG.Field("fireStart").SetValue(canonicalStart);
+            tG.Field("fireSustained").SetValue(canonicalSustained);
+            tG.Field("fireEnd").SetValue(canonicalEnd);
+            tG.Field("pitch").SetValue(baseTargetPitch);
+            tG.Field("startPitch").SetValue(baseTargetPitch * 0.86f);
+            tG.Field("startPitchMultiplier").SetValue(0.86f);
+            tG.Field("modifyPitch").SetValue(true);
+            tG.Field("pitchClimbRate").SetValue(2.6f);
+            tG.Field("pitchVariation").SetValue(0.01f);
+            tG.Field("volume").SetValue(baseVolume);
+
+            var srcs = tG.Field("sources").GetValue<AudioSource[]>();
+            if (srcs == null || srcs.Length < 2 || srcs[0] == null || srcs[1] == null)
+            {
+                var existing = spawnedGun.gameObject.GetComponents<AudioSource>();
+                AudioSource tmpl = existing != null && existing.Length > 0 ? existing[0] : null;
+                while (existing == null || existing.Length < 2)
+                {
+                    CreatePodAudioSourceFromTemplate(spawnedGun.gameObject, tmpl);
+                    existing = spawnedGun.gameObject.GetComponents<AudioSource>();
+                }
+                srcs = new[] { existing[0], existing[1] };
+                tG.Field("sources").SetValue(srcs);
+                var unit = tG.Field("attachedUnit").GetValue<Unit>();
+                if (unit != null)
+                {
+                    unit.RegisterDopplerSound(srcs[0]);
+                    unit.RegisterDopplerSound(srcs[1]);
+                }
+            }
+
+            // Do NOT touch spatialBlend/dopplerLevel/mute here — Unit.SetDoppler() & Unit.SetSoundsMuted() manage them!
+            // Instead, F4GunPodAudioTag guarantees ONLY ONE leader pod per WeaponStation ever plays audio.
+            srcs[0].playOnAwake = false;
+            srcs[0].loop = false;
+            srcs[0].clip = null;
+            if (srcs[0].outputAudioMixerGroup == null && CachedRotaryMixerGroup != null)
+                srcs[0].outputAudioMixerGroup = CachedRotaryMixerGroup;
+
+            srcs[1].playOnAwake = false;
+            srcs[1].loop = true;
+            srcs[1].clip = canonicalSustained;
+            if (srcs[1].outputAudioMixerGroup == null && CachedRotaryMixerGroup != null)
+                srcs[1].outputAudioMixerGroup = CachedRotaryMixerGroup;
+
+            var recSrc = tG.Field("recoilSound").GetValue<AudioSource>();
+            if (recSrc != null)
+            {
+                recSrc.Stop();
+                recSrc.volume = 0f;
+                recSrc.enabled = false;
+            }
+
+            var audioTag = spawnedGun.gameObject.GetComponent<F4GunPodAudioTag>() ?? spawnedGun.gameObject.AddComponent<F4GunPodAudioTag>();
+            audioTag.Configure(baseTargetPitch, baseVolume, canonicalStart, canonicalSustained, canonicalEnd);
+        }
+
+        internal static void ConfigureSuu23GunComponent(Gun gun, WeaponInfo podInfo, WeaponMount podMount, Transform visRoot, Transform spinTr, bool isSpawned)
+        {
+            if (gun == null) return;
+            Transform podRoot = visRoot != null ? visRoot.parent : gun.transform;
+            AlignGunPodToBoresight(podRoot, gun, stripAnimators: !isSpawned);
+
+            var tGun = Traverse.Create(gun);
+            if (podInfo != null) gun.info = podInfo;
+            if (podMount != null) tGun.Field("mount").SetValue(podMount);
+
+            tGun.Field("fireRate").SetValue(Suu23FireRateRpm);
+            tGun.Field("fireInterval").SetValue(60f / Suu23FireRateRpm);
+            tGun.Field("muzzleVelocity").SetValue(1050f);
+            tGun.Field("magazineCapacity").SetValue(Suu23AmmoCount);
+            tGun.Field("magazines").SetValue(0);
+            tGun.Field("maxMagazines").SetValue(0);
+            tGun.Field("bulletsLoaded").SetValue(Suu23AmmoCount);
+            tGun.Field("bulletSpread").SetValue(0.0055f);
+            tGun.Field("ejectionPrefab").SetValue(null); // SUU-23/A uses closed-loop linkless feed (no loose brass FOD!)
+            gun.ammo = Suu23AmmoCount;
+
+            if (visRoot != null)
+            {
+                Transform recoilAnchor = visRoot.Find("F4E_Suu23_RecoilAnchor");
+                if (recoilAnchor == null)
+                {
+                    var recGo = new GameObject("F4E_Suu23_RecoilAnchor") { layer = visRoot.gameObject.layer };
+                    recGo.transform.SetParent(visRoot, false);
+                    recGo.transform.localPosition = new Vector3(0f, -0.008f, 1.50f);
+                    recGo.transform.localRotation = Quaternion.identity;
+                    recoilAnchor = recGo.transform;
+                }
+                tGun.Field("recoilTransform").SetValue(recoilAnchor);
+                tGun.Field("recoilTravel").SetValue(0f); // Apply real Gun.recoilImpulse to aircraft rb without shifting pod visuals
+            }
+            else
+            {
+                tGun.Field("recoilTransform").SetValue(null);
+            }
+
+            if (spinTr != null)
+            {
+                tGun.Field("spinTransform").SetValue(spinTr);
+                tGun.Field("spinRate").SetValue(1800f);
+            }
+
+            if (visRoot != null)
+            {
+                Vector3 muzzleLocal = new Vector3(0f, -0.008f, 2.24f);
+                var muzzles = tGun.Field("muzzles").GetValue<Transform[]>();
+                if (muzzles != null && muzzles.Length > 0)
+                {
+                    for (int i = 0; i < muzzles.Length; i++)
+                    {
+                        var mz = muzzles[i];
+                        if (mz == null) continue;
+                        mz.SetParent(visRoot, false);
+                        mz.localPosition = muzzleLocal;
+                        mz.localRotation = Quaternion.identity;
+                    }
+                }
+                else
+                {
+                    var mzGo = new GameObject("F4E_Suu23_Muzzle") { layer = visRoot.gameObject.layer };
+                    mzGo.transform.SetParent(visRoot, false);
+                    mzGo.transform.localPosition = muzzleLocal;
+                    mzGo.transform.localRotation = Quaternion.identity;
+                    tGun.Field("muzzles").SetValue(new[] { mzGo.transform });
+                }
+
+                var psArr = tGun.Field("muzzleParticles").GetValue<ParticleSystem[]>();
+                if (psArr != null)
+                {
+                    for (int i = 0; i < psArr.Length; i++)
+                    {
+                        var ps = psArr[i];
+                        if (ps == null) continue;
+                        ps.transform.SetParent(visRoot, false);
+                        ps.transform.localPosition = muzzleLocal;
+                        ps.transform.localRotation = Quaternion.identity;
+                    }
+                }
+            }
+        }
+
+        internal static void ConfigureSuu23GunOnSpawn(GameObject spawnedPod)
+        {
+            if (spawnedPod == null) return;
+            Transform visRoot = spawnedPod.transform.Find("F4E_Suu23_VisualRoot");
+            Transform spinTr = visRoot != null ? visRoot.Find("F4E_Suu23_BarrelSpin") : null;
+            var gun = spawnedPod.GetComponentInChildren<Gun>(true);
+            if (gun != null)
+            {
+                ConfigureSuu23GunComponent(gun, CachedSuu23GunPodMount?.info, CachedSuu23GunPodMount, visRoot, spinTr, isSpawned: true);
+                NormalizeGunPodAudioOnSpawn(gun, baseTargetPitch: 1.00f, baseVolume: 0.42f, CachedRotary20mmStart, CachedRotary20mmSustained, CachedRotary20mmEnd);
+                var ws = Traverse.Create(gun).Field("weaponStation").GetValue<WeaponStation>();
+                if (ws != null)
+                {
+                    ws.AccountAmmo();
+                }
+            }
+        }
+
+        internal static WeaponMount EnsureSuu23GunPodMount(Encyclopedia enc)
+        {
+            if (CachedSuu23GunPodMount != null && CachedSuu23GunPodMount.prefab != null)
+                return CachedSuu23GunPodMount;
+
+            try
+            {
+                var allMounts = new List<WeaponMount>();
+                if (enc != null && enc.weaponMounts != null)
+                    allMounts.AddRange(enc.weaponMounts.Where(m => m != null));
+                try
+                {
+                    foreach (var m in Resources.FindObjectsOfTypeAll<WeaponMount>())
+                        if (m != null && !allMounts.Contains(m)) allMounts.Add(m);
+                }
+                catch { }
+
+                var existing = allMounts.FirstOrDefault(IsSuu23GunPodMount);
+                if (existing != null && existing.prefab != null)
+                {
+                    CachedSuu23GunPodMount = existing;
+                    return existing;
+                }
+
+                // Locate vanilla 20mm Vulcan cannon mount to inherit authentic 20mm bulletSim, tracers, impact VFX, and BRRRRT audio
+                WeaponMount srcMount = allMounts
+                    .Where(m => m != null && m.prefab != null && !m.turret && !m.Cargo && !m.Troops && !m.GunAmmo &&
+                                m.info != null && m.info.gun && m.prefab.GetComponentInChildren<Gun>(true) != null)
+                    .OrderByDescending(m =>
+                    {
+                        int score = 0;
+                        if ((m.mountName != null && m.mountName.IndexOf("20mm", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                            (m.info.weaponName != null && m.info.weaponName.IndexOf("20mm", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                            (m.jsonKey != null && m.jsonKey.IndexOf("20mm", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                            (m.name != null && m.name.IndexOf("20mm", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            score += 1000;
+                        }
+                        if (m.ammo == 750) score += 500;
+                        score -= Mathf.Abs(m.ammo - 750);
+                        return score;
+                    })
+                    .FirstOrDefault();
+
+                if (srcMount == null || srcMount.prefab == null)
+                {
+                    Plugin.Log.LogWarning("[SUU-23/A] Could not find donor 20mm Gun WeaponMount to clone.");
+                    return null;
+                }
+
+                if (prefabHolder == null)
+                {
+                    prefabHolder = new GameObject("F4PhantomMod_PrefabHolder");
+                    prefabHolder.SetActive(false);
+                    UnityEngine.Object.DontDestroyOnLoad(prefabHolder);
+                }
+
+                // Instantiate directly under inactive prefabHolder with activeSelf=true (just like vanilla WeaponMount prefabs!)
+                // so Gun.Awake() stays dormant on the template, then runs IMMEDIATELY when Hardpoint.SpawnMount instantiates it
+                // onto a live aircraft hardpoint (ensuring Gun.sources is allocated before Gun.AttachToHardpoint runs!).
+                GameObject podRoot = UnityEngine.Object.Instantiate(srcMount.prefab, prefabHolder.transform);
+                podRoot.name = Suu23GunPodJsonKey + "_Prefab";
+                podRoot.transform.localPosition = Vector3.zero;
+                podRoot.transform.localRotation = Quaternion.identity;
+                podRoot.transform.localScale = Vector3.one;
+                podRoot.SetActive(true);
+
+                // Strip donor physics colliders/AeroParts/Rigidbodies so the pod rides rigidly on the pylon
+                foreach (var col in podRoot.GetComponentsInChildren<Collider>(true))
+                    if (col != null) UnityEngine.Object.DestroyImmediate(col);
+                foreach (var ap in podRoot.GetComponentsInChildren<AeroPart>(true))
+                    if (ap != null) UnityEngine.Object.DestroyImmediate(ap);
+                foreach (var rb in podRoot.GetComponentsInChildren<Rigidbody>(true))
+                    if (rb != null) UnityEngine.Object.DestroyImmediate(rb);
+
+                // Remove donor opaque mesh renderers/filters while keeping Gun, AudioSources, ParticleSystems & TrailRenderers intact!
+                foreach (var mr in podRoot.GetComponentsInChildren<MeshRenderer>(true))
+                    if (mr != null) UnityEngine.Object.DestroyImmediate(mr);
+                foreach (var smr in podRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (smr != null) UnityEngine.Object.DestroyImmediate(smr);
+                foreach (var mf in podRoot.GetComponentsInChildren<MeshFilter>(true))
+                    if (mf != null) UnityEngine.Object.DestroyImmediate(mf);
+
+                // Ensure Gun & AudioSource child GameObjects are activeSelf=true so Gun.Awake() & audio never see disabled sources
+                foreach (var gComp in podRoot.GetComponentsInChildren<Gun>(true))
+                {
+                    if (gComp != null)
+                    {
+                        gComp.enabled = true;
+                        for (Transform p = gComp.transform; p != null && p != prefabHolder.transform; p = p.parent)
+                            if (!p.gameObject.activeSelf) p.gameObject.SetActive(true);
+                    }
+                }
+                foreach (var au in podRoot.GetComponentsInChildren<AudioSource>(true))
+                {
+                    if (au != null)
+                    {
+                        au.enabled = true;
+                        for (Transform p = au.transform; p != null && p != prefabHolder.transform; p = p.parent)
+                            if (!p.gameObject.activeSelf) p.gameObject.SetActive(true);
+                    }
+                }
+
+                // Build authentic 3D SUU-23/A Gun Pod + spinning 6-barrel GAU-4/A Vulcan cluster
+                BuildSuu23GunPod3DVisuals(podRoot.transform, podRoot.layer, out Transform visRoot, out Transform barrelSpinTr);
+
+                WeaponInfo podInfo = srcMount.info != null
+                    ? UnityEngine.Object.Instantiate(srcMount.info)
+                    : ScriptableObject.CreateInstance<WeaponInfo>();
+                podInfo.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                podInfo.name = "F4E_SUU23A_GunPod_Info";
+                podInfo.weaponName = Suu23GunPodMountName;
+                podInfo.shortName = "SUU-23";
+                podInfo.description =
+                    "General Electric SUU-23/A external gun pod housing a self-powered GAU-4/A 20mm six-barrel Vulcan " +
+                    "rotary cannon (1,200 rounds, 6,000 RPM). Mountable on the Centerline Belly Pylon and Outer Wing " +
+                    "Pylons for heavy strafing, dogfighting, and Wild Weasel SEAD loadouts.";
+                podInfo.gun = true;
+                podInfo.boresight = true;
+                podInfo.bomb = false;
+                podInfo.glideBomb = false;
+                podInfo.missile = false;
+                podInfo.nuclear = false;
+                podInfo.jammer = false;
+                podInfo.energy = false;
+                podInfo.cargo = false;
+                podInfo.troops = false;
+                podInfo.sling = false;
+                podInfo.hideInDisplay = false;
+                podInfo.fireInterval = 60f / Suu23FireRateRpm;
+                podInfo.muzzleVelocity = 1050f;
+                podInfo.massPerRound = 0.255f;
+                podInfo.costPerRound = 0.0005f;
+
+                WeaponMount newMount = UnityEngine.Object.Instantiate(srcMount);
+                newMount.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                newMount.name = Suu23GunPodJsonKey;
+                newMount.jsonKey = Suu23GunPodJsonKey;
+                newMount.mountName = Suu23GunPodMountName;
+                newMount.info = podInfo;
+                newMount.ammo = Suu23AmmoCount;
+                Traverse.Create(newMount).Field("disabled").SetValue(false);
+                Traverse.Create(newMount).Field("isEventContent").SetValue(false);
+                newMount.emptyMass = 474f; // Real SUU-23/A empty ~1,045 lb + 1,200x 20mm = 780 kg (~1,720 lb loaded)
+                newMount.mass = 474f + Suu23AmmoCount * podInfo.massPerRound;
+                newMount.emptyCost = 0.60f;
+                newMount.emptyDrag = 0.048f;
+                newMount.drag = 0.048f;
+                newMount.emptyRCS = 0.14f;
+                newMount.RCS = 0.14f;
+                newMount.tailHook = false;
+                newMount.missileBay = false;
+                newMount.turret = false;
+                newMount.radar = false;
+                newMount.countermeasure = false;
+                newMount.colorable = false;
+                newMount.Cargo = false;
+                newMount.Troops = false;
+                newMount.GunAmmo = false;
+                newMount.prefab = podRoot;
+
+                var gun = podRoot.GetComponentInChildren<Gun>(true);
+                if (gun != null)
+                {
+                    PrepareRotaryPodAudioOnPrefab(
+                        gun,
+                        targetPitch: 1.00f,
+                        baseVolume: 0.42f,
+                        fallbackStart: CachedRotary20mmStart,
+                        fallbackSustained: CachedRotary20mmSustained,
+                        fallbackEnd: CachedRotary20mmEnd,
+                        out CachedRotary20mmStart,
+                        out CachedRotary20mmSustained,
+                        out CachedRotary20mmEnd);
+                    ConfigureSuu23GunComponent(gun, podInfo, newMount, visRoot, barrelSpinTr, isSpawned: false);
+                }
+
+                Traverse.Create(newMount).Field("disabled").SetValue(false);
+                Traverse.Create(newMount).Field("isEventContent").SetValue(false);
+                foreach (var nid in podRoot.GetComponentsInChildren<NetworkIdentity>(true))
+                    if (nid != null) UnityEngine.Object.DestroyImmediate(nid);
+
+                if (enc != null && enc.weaponMounts != null && !enc.weaponMounts.Contains(newMount))
+                {
+                    enc.weaponMounts.Add(newMount);
+                }
+
+                CachedSuu23GunPodMount = newMount;
+                Plugin.Log.LogInfo($"[SUU-23/A] Registered {Suu23GunPodMountName} ({Suu23GunPodJsonKey}, ammo={newMount.ammo}, loadedMass={newMount.mass:F0}kg).");
+                return newMount;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[SUU-23/A] Failed to create gun pod mount: " + ex);
+                return null;
+            }
+        }
+
+        // =========================================================================
+        // 1D. GPU-5/A "PAVE CLAW" 30MM 4-BARREL GAU-13/A GUN POD (INNER WING PYLONS ONLY)
+        // =========================================================================
+        internal const string Gpu5GunPodJsonKey = "F4E_GPU5A_30mm_GunPod";
+        internal const string Gpu5GunPodMountName = "GPU-5/A 30mm Gun Pod";
+        internal const int Gpu5AmmoCount = 353;
+        internal const float Gpu5FireRateRpm = 2400f;
+
+        private static WeaponMount CachedGpu5GunPodMount;
+        private static Texture2D CachedGpu5AlbedoTex;
+        private static Texture2D CachedGpu5NormalTex;
+
+        internal static bool IsGpu5GunPodMount(WeaponMount m)
+        {
+            if (m == null) return false;
+            if (string.Equals(m.jsonKey, Gpu5GunPodJsonKey, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(m.name) && m.name.IndexOf("F4E_GPU5A", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(m.mountName) && m.mountName.IndexOf("GPU-5", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        private static void DrawGpu5BlockGlyph(Color32[] px, int W, int H, char ch, int px0, int py0, int scaleX, int scaleY, Color32 col, bool mirrorX)
+        {
+            // Compact crisp 5x7 pixel font for authentic "GPU-5/A 30MM GUN POD" flank stencil
+            string[] rows;
+            switch (char.ToUpperInvariant(ch))
+            {
+                case 'G': rows = new[] { "01110", "10001", "10000", "10111", "10001", "10001", "01110" }; break;
+                case 'P': rows = new[] { "11110", "10001", "10001", "11110", "10000", "10000", "10000" }; break;
+                case 'U': rows = new[] { "10001", "10001", "10001", "10001", "10001", "10001", "01110" }; break;
+                case '-': rows = new[] { "00000", "00000", "00000", "11111", "00000", "00000", "00000" }; break;
+                case '5': rows = new[] { "11111", "10000", "11110", "00001", "00001", "10001", "01110" }; break;
+                case '/': rows = new[] { "00001", "00010", "00010", "00100", "01000", "01000", "10000" }; break;
+                case 'A': rows = new[] { "01110", "10001", "10001", "11111", "10001", "10001", "10001" }; break;
+                case '3': rows = new[] { "01110", "10001", "00001", "00110", "00001", "10001", "01110" }; break;
+                case '0': rows = new[] { "01110", "10011", "10101", "10101", "11001", "10001", "01110" }; break;
+                case 'M': rows = new[] { "10001", "11011", "10101", "10101", "10001", "10001", "10001" }; break;
+                case 'N': rows = new[] { "10001", "11001", "10101", "10011", "10001", "10001", "10001" }; break;
+                case 'O': rows = new[] { "01110", "10001", "10001", "10001", "10001", "10001", "01110" }; break;
+                case 'D': rows = new[] { "11110", "10001", "10001", "10001", "10001", "10001", "11110" }; break;
+                default: return;
+            }
+
+            int absSY = Mathf.Abs(scaleY);
+            if (absSY <= 0 || scaleX <= 0) return;
+
+            for (int r = 0; r < 7; r++)
+            {
+                string row = rows[r];
+                for (int c = 0; c < 5; c++)
+                {
+                    if (row[c] != '1') continue;
+                    int gc = mirrorX ? (4 - c) : c;
+                    for (int dy = 0; dy < absSY; dy++)
+                    {
+                        // Top of glyph (r=0) toward higher v on port or lower v on starboard handled via scaleY sign
+                        int yy = py0 + (scaleY > 0 ? ((6 - r) * absSY + dy) : (r * absSY + dy));
+                        if (yy < 0 || yy >= H) continue;
+                        for (int dx = 0; dx < scaleX; dx++)
+                        {
+                            int xx = px0 + gc * scaleX + dx;
+                            if (xx >= 0 && xx < W) px[yy * W + xx] = col;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void DrawGpu5TextString(Color32[] px, int W, int H, string text, int startX, int startY, int scaleX, int scaleY, Color32 col, bool reverseU, bool flipV)
+        {
+            int adv = 6 * scaleX;
+            for (int i = 0; i < text.Length; i++)
+            {
+                int charIdx = reverseU ? (text.Length - 1 - i) : i;
+                int x = startX + i * adv;
+                DrawGpu5BlockGlyph(px, W, H, text[charIdx], x, startY, scaleX, flipV ? -scaleY : scaleY, col, reverseU);
+            }
+        }
+
+        private static void GetOrCreateGpu5Textures(out Texture2D albedo, out Texture2D normalMap)
+        {
+            if (CachedGpu5AlbedoTex != null && CachedGpu5NormalTex != null)
+            {
+                albedo = CachedGpu5AlbedoTex;
+                normalMap = CachedGpu5NormalTex;
+                return;
+            }
+
+            // 1024x512 authentic USAF Eglin Test GPU-5/A 30mm Gun Pod livery:
+            // Gloss/satin white fuselage, bold crimson-red + golden-orange longitudinal stripe flaring over the aft drum,
+            // crisp "GPU-5/A 30MM GUN POD" dark-navy stencil lettering on both flanks, and dark belly exhaust vents!
+            const int W = 1024;
+            const int H = 512;
+            var alb = new Texture2D(W, H, TextureFormat.RGBA32, true, false)
+            {
+                name = "F4E_Gpu5_AlbedoTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var nrm = new Texture2D(W, H, TextureFormat.RGBA32, true, true)
+            {
+                name = "F4E_Gpu5_NormalTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var colPx = new Color32[W * H];
+            var hBuf = new float[W * H];
+
+            for (int y = 0; y < H; y++)
+            {
+                float v = y / (float)H; // 0/1 = top (+Y), 0.75 = port (-X), 0.50 = belly (-Y), 0.25 = starboard (+X)
+                // Signed vertical angle around pod: 0 = side midline, +1 = top (+Y), -1 = bottom (-Y)
+                float sideDist = Mathf.Abs(v - 0.50f); // 0 at belly, 0.25 at sides, 0.50 at top
+                float relSide = sideDist - 0.25f;      // -0.25 at belly, 0 at midline, +0.25 at top
+
+                for (int x = 0; x < W; x++)
+                {
+                    float u = x / (float)W; // 0 = nose tip (+Z = +2.22m), 1 = aft cap (-Z = -2.02m)
+
+                    int hHash = ((x * 73856093) ^ (y * 19349663)) & 0xFF;
+                    float grain = (hHash / 255f - 0.5f) * 0.018f;
+
+                    // Satin USAF White base finish (matching historic GPU-5/A photos!)
+                    float r = 0.885f + grain;
+                    float g = 0.892f + grain;
+                    float b = 0.878f + grain;
+                    float hVal = 0.50f;
+
+                    // Iconic crimson-red & golden-orange GPU-5/A side stripe + aft curved sweep!
+                    // Forward/mid body (u = 0.04..0.64): horizontal stripe centered around side midline (relSide ~ -0.015 .. +0.045)
+                    // Aft body (u = 0.64..0.90): curves boldly UPWARD wrapping over the upper-aft drum just like the photos!
+                    float flareT = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.62f) / 0.16f));
+                    float bandLow = Mathf.Lerp(-0.028f, -0.012f, flareT);
+                    float bandHigh = Mathf.Lerp(0.036f, 0.265f, flareT); // sweeps all the way up over the top spine aft!
+
+                    if (u >= 0.035f && u <= 0.905f && relSide >= bandLow && relSide <= bandHigh)
+                    {
+                        // Outer crimson-red border with inner vibrant golden-orange core (exact Eglin GPU-5/A scheme!)
+                        float distLow = relSide - bandLow;
+                        float distHigh = bandHigh - relSide;
+                        float edgeFadeAft = 0.905f - u;
+                        bool inRedEdge = (distLow < 0.014f) || (distHigh < 0.014f && flareT < 0.85f) ||
+                                         (u > 0.62f && u < 0.72f && relSide > 0.036f && (relSide - (0.036f + flareT * 0.22f)) > -0.045f) ||
+                                         (edgeFadeAft < 0.032f);
+                        if (inRedEdge)
+                        {
+                            // International crimson red-orange
+                            r = 0.78f + grain * 0.5f;
+                            g = 0.16f + grain * 0.3f;
+                            b = 0.09f + grain * 0.3f;
+                        }
+                        else
+                        {
+                            // Golden amber-yellow core
+                            r = 0.94f + grain * 0.5f;
+                            g = 0.58f + grain * 0.4f;
+                            b = 0.07f + grain * 0.2f;
+                        }
+                    }
+
+                    // Dark matte rear step collar & aft dome detailing (u > 0.915)
+                    if (u > 0.915f)
+                    {
+                        r = 0.78f + grain;
+                        g = 0.80f + grain;
+                        b = 0.79f + grain;
+                    }
+
+                    // Circumferential structural splice seams (nose cone join u=0.31, mid drum u=0.63, aft step u=0.84, aft cap u=0.92)
+                    float[] seamUs = { 0.312f, 0.628f, 0.838f, 0.922f };
+                    for (int si = 0; si < seamUs.Length; si++)
+                    {
+                        float du = Mathf.Abs(u - seamUs[si]);
+                        if (du < 0.0028f)
+                        {
+                            float k = 1f - du / 0.0028f;
+                            r -= 0.28f * k; g -= 0.28f * k; b -= 0.28f * k;
+                            hVal -= 0.36f * k;
+                        }
+                        else if (Mathf.Abs(du - 0.0072f) < 0.0018f && ((y % 11) < 3))
+                        {
+                            r -= 0.10f; g -= 0.10f; b -= 0.10f;
+                            hVal += 0.14f;
+                        }
+                    }
+
+                    // Longitudinal lower access-door seam lines & quick-release latches (visible in photo 1!)
+                    if (u > 0.315f && u < 0.835f)
+                    {
+                        float[] doorVs = { 0.335f, 0.420f, 0.580f, 0.665f };
+                        for (int di = 0; di < doorVs.Length; di++)
+                        {
+                            float dv = Mathf.Abs(v - doorVs[di]);
+                            if (dv < 0.0024f)
+                            {
+                                float k = 1f - dv / 0.0024f;
+                                r -= 0.22f * k; g -= 0.22f * k; b -= 0.22f * k;
+                                hVal -= 0.26f * k;
+                            }
+                        }
+                    }
+
+                    // Dark charcoal ventral muzzle-gas & cooling exhaust vents on the underside (visible in photo 1 & photo 2!)
+                    bool inFwdBellyVent = (u >= 0.44f && u <= 0.56f && Mathf.Abs(v - 0.50f) < 0.085f);
+                    bool inAftBellyVent = (u >= 0.68f && u <= 0.80f && Mathf.Abs(v - 0.50f) < 0.070f);
+                    if (inFwdBellyVent || inAftBellyVent)
+                    {
+                        float slot = Mathf.Repeat(u * 95f, 1.0f);
+                        if (slot < 0.62f)
+                        {
+                            r = 0.09f; g = 0.095f; b = 0.105f;
+                            hVal = 0.10f;
+                        }
+                        else
+                        {
+                            r = 0.22f; g = 0.23f; b = 0.24f;
+                            hVal = 0.48f;
+                        }
+                    }
+
+                    // Subtle muzzle cordite darkening right around the upper-front muzzle mouth (u < 0.065, top half)
+                    if (u < 0.065f && relSide > -0.04f)
+                    {
+                        float soot = Mathf.Pow(1f - u / 0.065f, 1.5f) * 0.48f;
+                        r -= soot; g -= soot; b -= soot;
+                    }
+
+                    // Subtle underside grime along belly
+                    float bellyDist = Mathf.Abs(v - 0.50f);
+                    if (bellyDist < 0.12f && !inFwdBellyVent && !inAftBellyVent)
+                    {
+                        float dirt = (1f - bellyDist / 0.12f) * 0.055f;
+                        r -= dirt; g -= dirt; b -= dirt * 0.9f;
+                    }
+
+                    int idx = y * W + x;
+                    hBuf[idx] = hVal;
+                    colPx[idx] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            // Stamp crisp dark-navy "GPU-5/A 30MM GUN POD" stencil lettering onto BOTH white upper flanks (just like Photo 1!)
+            // Port side (-X): v in [0.75..0.95] (+Y is increasing v -> upright when flipV=false, left-to-right is increasing u -> reverseU=false)
+            // Starboard side (+X): v in [0.05..0.25] (+Y is decreasing v -> upright when flipV=true, left-to-right is decreasing u -> reverseU=true)
+            Color32 stencilCol = new Color32(28, 36, 48, 255);
+            const string label = "GPU-5/A 30MM GUN POD";
+            DrawGpu5TextString(colPx, W, H, label, startX: 356, startY: 416, scaleX: 2, scaleY: 3, col: stencilCol, reverseU: false, flipV: false);
+            DrawGpu5TextString(colPx, W, H, label, startX: 356, startY: 75,  scaleX: 2, scaleY: 3, col: stencilCol, reverseU: true,  flipV: true);
+
+            var nrmPx = new Color32[W * H];
+            for (int y = 0; y < H; y++)
+            {
+                int ym = (y - 1 + H) % H;
+                int yp = (y + 1) % H;
+                for (int x = 0; x < W; x++)
+                {
+                    int xm = (x - 1 + W) % W;
+                    int xp = (x + 1) % W;
+                    float dx = (hBuf[y * W + xp] - hBuf[y * W + xm]) * 2.6f;
+                    float dy = (hBuf[yp * W + x] - hBuf[ym * W + x]) * 2.6f;
+                    Vector3 n = new Vector3(-dx, -dy, 1f).normalized;
+                    nrmPx[y * W + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            alb.SetPixels32(colPx);
+            alb.Apply(true, true);
+            nrm.SetPixels32(nrmPx);
+            nrm.Apply(true, true);
+
+            CachedGpu5AlbedoTex = alb;
+            CachedGpu5NormalTex = nrm;
+            albedo = alb;
+            normalMap = nrm;
+        }
+
+        private static void BuildGpu5GunPod3DVisuals(Transform podRoot, int layer, out Transform visRootOut, out Transform barrelSpinOut)
+        {
+            GetOrCreateGpu5Textures(out Texture2D podAlb, out Texture2D podNrm);
+
+            // All material & GameObject names start with "F4E_Gpu5_" so ApplyF4Livery never overwrites them!
+            Material matBody = CreateColdWarTexturedMat(
+                "F4E_Gpu5_BodyMat",
+                podAlb,
+                podNrm,
+                Color.white,
+                metallic: 0.12f,
+                smoothness: 0.46f,
+                bumpScale: 1.0f);
+            Material matWhiteTrim = CreateColdWarLitMat("F4E_Gpu5_WhiteTrimMat", new Color(0.86f, 0.87f, 0.85f, 1f), 0.14f, 0.44f);
+            Material matPylon = CreateColdWarLitMat("F4E_Gpu5_PylonMat", new Color(0.58f, 0.60f, 0.60f, 1f), 0.24f, 0.36f);
+            Material matTitanium = CreateColdWarLitMat("F4E_Gpu5_TitaniumMat", new Color(0.54f, 0.57f, 0.60f, 1f), 0.80f, 0.60f);
+            Material matGunmetal = CreateColdWarLitMat("F4E_Gpu5_GunmetalMat", new Color(0.16f, 0.17f, 0.19f, 1f), 0.84f, 0.56f);
+            Material matDark = CreateColdWarLitMat("F4E_Gpu5_DarkMat", new Color(0.045f, 0.050f, 0.058f, 1f), 0.36f, 0.22f);
+
+            // Heavy inner-wing fit: slung 0.345m below hardpoint pivot -> 5cm clear below LAU-7 missiles & 0.61m above tarmac!
+            var visRoot = new GameObject("F4E_Gpu5_VisualRoot") { layer = layer };
+            visRoot.transform.SetParent(podRoot, false);
+            visRoot.transform.localPosition = new Vector3(0f, -0.345f, 0f);
+            visRoot.transform.localRotation = Quaternion.identity;
+            visRootOut = visRoot.transform;
+
+            void AddPart(Transform parent, string name, Mesh mesh, Material mat, Vector3 lpos, Quaternion lrot)
+            {
+                var go = new GameObject(name) { layer = layer };
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = lpos;
+                go.transform.localRotation = lrot;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+            }
+
+            // 1. Authentic Chunky Bullet-Nosed GPU-5/A Pod Body + Stepped Rear Drum Collar (Z = -2.02m .. +2.22m, R = 0.275m)
+            var bodyProfile = new (float z, float r)[]
+            {
+                (-2.02f, 0.002f),
+                (-1.98f, 0.115f),
+                (-1.90f, 0.198f),
+                (-1.82f, 0.228f),
+                (-1.56f, 0.236f), // stepped aft cylindrical collar (signature GPU-5/A rear profile!)
+                (-1.46f, 0.264f),
+                (-1.32f, 0.275f),
+                ( 0.88f, 0.275f), // thick main helical 30mm drum housing
+                ( 1.12f, 0.268f),
+                ( 1.38f, 0.246f),
+                ( 1.64f, 0.208f),
+                ( 1.88f, 0.156f),
+                ( 2.08f, 0.094f),
+                ( 2.18f, 0.048f),
+                ( 2.22f, 0.016f),
+                ( 2.22f, 0.002f)
+            };
+            AddPart(visRoot.transform, "F4E_Gpu5_MainBody", BuildRevolutionMesh("F4E_Gpu5_BodyMesh", bodyProfile, 36), matBody, Vector3.zero, Quaternion.identity);
+
+            // 2. Iconic Upper-Nose Recessed Muzzle Blast Aperture & Shroud (Photo 1 & Photo 3 top-center dark muzzle port!)
+            var muzzleShroudProfile = new (float z, float r)[]
+            {
+                (1.94f, 0.056f),
+                (2.04f, 0.064f),
+                (2.16f, 0.064f),
+                (2.19f, 0.056f),
+                (2.19f, 0.046f),
+                (1.98f, 0.046f)
+            };
+            AddPart(visRoot.transform, "F4E_Gpu5_MuzzleHood", BuildRevolutionMesh("F4E_Gpu5_MuzzleHoodMesh", muzzleShroudProfile, 24), matGunmetal, new Vector3(0f, 0.054f, 0f), Quaternion.identity);
+            AddPart(visRoot.transform, "F4E_Gpu5_MuzzleCavity", BuildFlatDiscMesh("F4E_Gpu5_MuzzleCavityMesh", 2.02f, 0.003f, 0.052f, 20, facingPlusZ: true), matDark, new Vector3(0f, 0.054f, 0f), Quaternion.identity);
+
+            // 3. Iconic Twin Lower-Cheek Cooling Intake Scoops (Photo 3 head-on "face" ports on lower-left & lower-right nose!)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var cheekOuterMb = new CockpitMeshBuilder();
+                var cheekMouthMb = new CockpitMeshBuilder();
+                Vector3 scoopPos = new Vector3(side * 0.112f, -0.102f, 1.78f);
+                // Sculpted metallic/white intake fairing lip hugging the lower nose curve
+                cheekOuterMb.TaperedCylinderBetween(
+                    new Vector3(side * 0.128f, -0.118f, 1.60f),
+                    new Vector3(side * 0.106f, -0.096f, 1.88f),
+                    0.048f, 0.040f, 12);
+                // Deep pitch-black angled intake aperture (clearly visible from front & 3/4 views just like Photo 3!)
+                cheekMouthMb.CylinderBetween(
+                    new Vector3(side * 0.108f, -0.098f, 1.84f),
+                    new Vector3(side * 0.104f, -0.094f, 1.895f),
+                    0.034f, 12);
+                AddPart(visRoot.transform, side < 0 ? "F4E_Gpu5_CheekScoopL" : "F4E_Gpu5_CheekScoopR", cheekOuterMb.ToMesh("F4E_Gpu5_CheekOutMesh_" + side), matWhiteTrim, Vector3.zero, Quaternion.identity);
+                AddPart(visRoot.transform, side < 0 ? "F4E_Gpu5_CheekMouthL" : "F4E_Gpu5_CheekMouthR", cheekMouthMb.ToMesh("F4E_Gpu5_CheekInMesh_" + side), matDark, Vector3.zero, Quaternion.identity);
+                _ = scoopPos;
+            }
+
+            // 4. Lower-Front Nose Chin Ram Scoop (Photo 1 lower nose metallic vent!)
+            var chinScoopMb = new CockpitMeshBuilder();
+            chinScoopMb.AxisBox(new Vector3(0f, -0.072f, 1.98f), new Vector3(0.096f, 0.044f, 0.22f));
+            AddPart(visRoot.transform, "F4E_Gpu5_ChinVent", chinScoopMb.ToMesh("F4E_Gpu5_ChinVentMesh"), matTitanium, Vector3.zero, Quaternion.identity);
+            var chinMouthMb = new CockpitMeshBuilder();
+            chinMouthMb.AxisBox(new Vector3(0f, -0.076f, 2.092f), new Vector3(0.080f, 0.030f, 0.014f));
+            AddPart(visRoot.transform, "F4E_Gpu5_ChinMouth", chinMouthMb.ToMesh("F4E_Gpu5_ChinMouthMesh"), matDark, Vector3.zero, Quaternion.identity);
+
+            // 5. Heavy Dorsal MAU-12 Suspension Pylon Saddle, Twin Forged Lugs & 4 Sway-Brace Pads (Photo 1 & Photo 2!)
+            Vector3[] SaddleRing(float z, float wBot, float wTop, float yBot, float yTop) => new[]
+            {
+                new Vector3(-wBot, yBot, z),
+                new Vector3( wBot, yBot, z),
+                new Vector3( wTop, yTop, z),
+                new Vector3(-wTop, yTop, z)
+            };
+            var saddleSections = new[]
+            {
+                SaddleRing(-0.92f, 0.032f, 0.016f, 0.258f, 0.288f),
+                SaddleRing(-0.62f, 0.068f, 0.052f, 0.258f, 0.362f),
+                SaddleRing( 0.62f, 0.068f, 0.052f, 0.258f, 0.362f),
+                SaddleRing( 0.92f, 0.032f, 0.016f, 0.258f, 0.288f)
+            };
+            AddPart(visRoot.transform, "F4E_Gpu5_PylonSaddle", BuildLoftedPrismMesh("F4E_Gpu5_SaddleMesh", saddleSections), matPylon, Vector3.zero, Quaternion.identity);
+
+            var hwTitMb = new CockpitMeshBuilder();
+            var hwDarkMb = new CockpitMeshBuilder();
+            float[] lugZs = { 0.38f, -0.38f };
+            for (int li = 0; li < lugZs.Length; li++)
+            {
+                float lz = lugZs[li];
+                hwDarkMb.AxisBox(new Vector3(0f, 0.368f, lz), new Vector3(0.036f, 0.038f, 0.080f));
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    hwTitMb.TaperedCylinderBetween(
+                        new Vector3(side * 0.052f, 0.322f, lz),
+                        new Vector3(side * 0.132f, 0.246f, lz),
+                        0.018f, 0.020f, 10);
+                    hwDarkMb.CylinderBetween(
+                        new Vector3(side * 0.124f, 0.254f, lz),
+                        new Vector3(side * 0.144f, 0.236f, lz),
+                        0.028f, 12);
+                }
+            }
+            // Twin machined rear tie-down / hoist rings on aft collar
+            hwDarkMb.AxisBox(new Vector3(0f, 0.238f, -1.68f), new Vector3(0.042f, 0.026f, 0.14f));
+            AddPart(visRoot.transform, "F4E_Gpu5_HardwareTit", hwTitMb.ToMesh("F4E_Gpu5_HWTitMesh"), matTitanium, Vector3.zero, Quaternion.identity);
+            AddPart(visRoot.transform, "F4E_Gpu5_HardwareDark", hwDarkMb.ToMesh("F4E_Gpu5_HWDarkMesh"), matDark, Vector3.zero, Quaternion.identity);
+
+            // 6. Spinning 4-Barrel GAU-13/A 30mm Heavy Gatling Cluster (tucked cleanly inside the upper-nose blast port!)
+            var spinGo = new GameObject("F4E_Gpu5_BarrelSpin") { layer = layer };
+            spinGo.transform.SetParent(visRoot.transform, false);
+            spinGo.transform.localPosition = new Vector3(0f, 0.054f, 1.98f);
+            spinGo.transform.localRotation = Quaternion.identity;
+            barrelSpinOut = spinGo.transform;
+
+            var barrelsMb = new CockpitMeshBuilder();
+            var boresMb = new CockpitMeshBuilder();
+            // Heavy central shaft + 4 thick 30mm GAU-13/A barrels arranged at 90-degree intervals!
+            barrelsMb.CylinderBetween(new Vector3(0f, 0f, 0.00f), new Vector3(0f, 0f, 0.24f), 0.016f, 10);
+            const float pitchR30 = 0.032f;
+            for (int bi = 0; bi < 4; bi++)
+            {
+                float ang = (bi * 90f + 45f) * Mathf.Deg2Rad;
+                float bx = Mathf.Cos(ang) * pitchR30;
+                float by = Mathf.Sin(ang) * pitchR30;
+                barrelsMb.TaperedCylinderBetween(new Vector3(bx, by, 0.00f), new Vector3(bx, by, 0.255f), 0.0175f, 0.0160f, 10);
+                boresMb.CylinderBetween(new Vector3(bx, by, 0.246f), new Vector3(bx, by, 0.259f), 0.0125f, 8);
+            }
+            // Heavy front barrel clamp ring
+            barrelsMb.CylinderBetween(new Vector3(0f, 0f, 0.18f), new Vector3(0f, 0f, 0.225f), 0.052f, 18);
+            AddPart(spinGo.transform, "F4E_Gpu5_Barrels", barrelsMb.ToMesh("F4E_Gpu5_BarrelsMesh"), matGunmetal, Vector3.zero, Quaternion.identity);
+            AddPart(spinGo.transform, "F4E_Gpu5_BarrelBores", boresMb.ToMesh("F4E_Gpu5_BoresMesh"), matDark, Vector3.zero, Quaternion.identity);
+        }
+
+        internal static void ConfigureGpu5GunComponent(Gun gun, WeaponInfo podInfo, WeaponMount podMount, Transform visRoot, Transform spinTr, bool isSpawned)
+        {
+            if (gun == null) return;
+            Transform podRoot = visRoot != null ? visRoot.parent : gun.transform;
+            AlignGunPodToBoresight(podRoot, gun, stripAnimators: !isSpawned);
+
+            var tGun = Traverse.Create(gun);
+            if (podInfo != null) gun.info = podInfo;
+            if (podMount != null) tGun.Field("mount").SetValue(podMount);
+
+            tGun.Field("fireRate").SetValue(Gpu5FireRateRpm);
+            tGun.Field("fireInterval").SetValue(60f / Gpu5FireRateRpm);
+            tGun.Field("muzzleVelocity").SetValue(1010f);
+            tGun.Field("magazineCapacity").SetValue(Gpu5AmmoCount);
+            tGun.Field("magazines").SetValue(0);
+            tGun.Field("maxMagazines").SetValue(0);
+            tGun.Field("bulletsLoaded").SetValue(Gpu5AmmoCount);
+            tGun.Field("bulletSpread").SetValue(0.0045f);
+            tGun.Field("ejectionPrefab").SetValue(null); // GPU-5/A retains spent 30mm brass inside closed helical drum!
+            gun.ammo = Gpu5AmmoCount;
+
+            if (visRoot != null)
+            {
+                Transform recoilAnchor = visRoot.Find("F4E_Gpu5_RecoilAnchor");
+                if (recoilAnchor == null)
+                {
+                    var recGo = new GameObject("F4E_Gpu5_RecoilAnchor") { layer = visRoot.gameObject.layer };
+                    recGo.transform.SetParent(visRoot, false);
+                    recGo.transform.localPosition = new Vector3(0f, 0.054f, 1.98f);
+                    recGo.transform.localRotation = Quaternion.identity;
+                    recoilAnchor = recGo.transform;
+                }
+                tGun.Field("recoilTransform").SetValue(recoilAnchor);
+                tGun.Field("recoilTravel").SetValue(0f);
+            }
+            else
+            {
+                tGun.Field("recoilTransform").SetValue(null);
+            }
+
+            if (spinTr != null)
+            {
+                tGun.Field("spinTransform").SetValue(spinTr);
+                tGun.Field("spinRate").SetValue(1200f); // Authentic 4-barrel 2,400 RPM = 600 rev/min visual spin
+            }
+
+            if (visRoot != null)
+            {
+                Vector3 muzzleLocal = new Vector3(0f, 0.054f, 2.26f);
+                var muzzles = tGun.Field("muzzles").GetValue<Transform[]>();
+                if (muzzles != null && muzzles.Length > 0)
+                {
+                    for (int i = 0; i < muzzles.Length; i++)
+                    {
+                        var mz = muzzles[i];
+                        if (mz == null) continue;
+                        mz.SetParent(visRoot, false);
+                        mz.localPosition = muzzleLocal;
+                        mz.localRotation = Quaternion.identity;
+                    }
+                }
+                else
+                {
+                    var mzGo = new GameObject("F4E_Gpu5_Muzzle") { layer = visRoot.gameObject.layer };
+                    mzGo.transform.SetParent(visRoot, false);
+                    mzGo.transform.localPosition = muzzleLocal;
+                    mzGo.transform.localRotation = Quaternion.identity;
+                    tGun.Field("muzzles").SetValue(new[] { mzGo.transform });
+                }
+
+                var psArr = tGun.Field("muzzleParticles").GetValue<ParticleSystem[]>();
+                if (psArr != null)
+                {
+                    for (int i = 0; i < psArr.Length; i++)
+                    {
+                        var ps = psArr[i];
+                        if (ps == null) continue;
+                        ps.transform.SetParent(visRoot, false);
+                        ps.transform.localPosition = muzzleLocal;
+                        ps.transform.localRotation = Quaternion.identity;
+                    }
+                }
+            }
+        }
+
+        internal static void ConfigureGpu5GunOnSpawn(GameObject spawnedPod)
+        {
+            if (spawnedPod == null) return;
+            Transform visRoot = spawnedPod.transform.Find("F4E_Gpu5_VisualRoot");
+            Transform spinTr = visRoot != null ? visRoot.Find("F4E_Gpu5_BarrelSpin") : null;
+            var gun = spawnedPod.GetComponentInChildren<Gun>(true);
+            if (gun != null)
+            {
+                ConfigureGpu5GunComponent(gun, CachedGpu5GunPodMount?.info, CachedGpu5GunPodMount, visRoot, spinTr, isSpawned: true);
+                bool hasNative30mmLoop = CachedGpu5Sustained != null && CachedGpu5Sustained != CachedRotary20mmSustained;
+                NormalizeGunPodAudioOnSpawn(
+                    gun,
+                    baseTargetPitch: hasNative30mmLoop ? 0.96f : 0.74f,
+                    baseVolume: 0.46f,
+                    CachedGpu5Start ?? CachedRotary20mmStart,
+                    CachedGpu5Sustained ?? CachedRotary20mmSustained,
+                    CachedGpu5End ?? CachedRotary20mmEnd);
+                var ws = Traverse.Create(gun).Field("weaponStation").GetValue<WeaponStation>();
+                if (ws != null)
+                {
+                    ws.AccountAmmo();
+                }
+            }
+        }
+
+        private static Gun FindVanilla30mmRotaryDonorGun(Encyclopedia enc)
+        {
+            try
+            {
+                if (enc != null && enc.aircraft != null)
+                {
+                    for (int i = 0; i < enc.aircraft.Count; i++)
+                    {
+                        var acDef = enc.aircraft[i];
+                        if (acDef == null || acDef.unitPrefab == null) continue;
+                        var guns = acDef.unitPrefab.GetComponentsInChildren<Gun>(true);
+                        for (int g = 0; g < guns.Length; g++)
+                        {
+                            var gn = guns[g];
+                            if (gn == null || gn.info == null) continue;
+                            string wn = gn.info.weaponName ?? "";
+                            string nm = gn.name ?? "";
+                            if (wn.IndexOf("30mm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                nm.IndexOf("30mm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                wn.IndexOf("GAU", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                return gn;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        internal static WeaponMount EnsureGpu5GunPodMount(Encyclopedia enc)
+        {
+            if (CachedGpu5GunPodMount != null && CachedGpu5GunPodMount.prefab != null)
+                return CachedGpu5GunPodMount;
+
+            try
+            {
+                var allMounts = new List<WeaponMount>();
+                if (enc != null && enc.weaponMounts != null)
+                    allMounts.AddRange(enc.weaponMounts.Where(m => m != null));
+                try
+                {
+                    foreach (var m in Resources.FindObjectsOfTypeAll<WeaponMount>())
+                        if (m != null && !allMounts.Contains(m)) allMounts.Add(m);
+                }
+                catch { }
+
+                var existing = allMounts.FirstOrDefault(IsGpu5GunPodMount);
+                if (existing != null && existing.prefab != null)
+                {
+                    CachedGpu5GunPodMount = existing;
+                    return existing;
+                }
+
+                // Prefer vanilla non-turret 30mm rotary cannon mount (e.g. A-19 Brawler 30mm) for authentic 30mm BRRRRT & armor-piercing VFX;
+                // fall back gracefully to 25mm/20mm mount + harvested 30mm Gun audio/ballistics if 30mm is built-in!
+                WeaponMount srcMount = allMounts
+                    .Where(m => m != null && m.prefab != null && !m.turret && !m.Cargo && !m.Troops && !m.GunAmmo &&
+                                !IsSuu23GunPodMount(m) &&
+                                m.info != null && m.info.gun && m.prefab.GetComponentInChildren<Gun>(true) != null)
+                    .OrderByDescending(m =>
+                    {
+                        int score = 0;
+                        string allTxt = (m.jsonKey ?? "") + " " + (m.name ?? "") + " " + (m.mountName ?? "") + " " + (m.info.weaponName ?? "");
+                        if (allTxt.IndexOf("30mm", StringComparison.OrdinalIgnoreCase) >= 0) score += 2000;
+                        else if (allTxt.IndexOf("25mm", StringComparison.OrdinalIgnoreCase) >= 0) score += 1200;
+                        else if (allTxt.IndexOf("20mm", StringComparison.OrdinalIgnoreCase) >= 0) score += 800;
+                        if (allTxt.IndexOf("rotary", StringComparison.OrdinalIgnoreCase) >= 0 || allTxt.IndexOf("gau", StringComparison.OrdinalIgnoreCase) >= 0) score += 500;
+                        if (allTxt.IndexOf("aryx", StringComparison.OrdinalIgnoreCase) >= 0 || allTxt.IndexOf("swivel", StringComparison.OrdinalIgnoreCase) >= 0) score -= 900;
+                        return score;
+                    })
+                    .FirstOrDefault();
+
+                if (srcMount == null || srcMount.prefab == null)
+                {
+                    Plugin.Log.LogWarning("[GPU-5/A] Could not find donor Gun WeaponMount to clone.");
+                    return null;
+                }
+
+                if (prefabHolder == null)
+                {
+                    prefabHolder = new GameObject("F4PhantomMod_PrefabHolder");
+                    prefabHolder.SetActive(false);
+                    UnityEngine.Object.DontDestroyOnLoad(prefabHolder);
+                }
+
+                GameObject podRoot = UnityEngine.Object.Instantiate(srcMount.prefab, prefabHolder.transform);
+                podRoot.name = Gpu5GunPodJsonKey + "_Prefab";
+                podRoot.transform.localPosition = Vector3.zero;
+                podRoot.transform.localRotation = Quaternion.identity;
+                podRoot.transform.localScale = Vector3.one;
+                podRoot.SetActive(true);
+
+                foreach (var col in podRoot.GetComponentsInChildren<Collider>(true))
+                    if (col != null) UnityEngine.Object.DestroyImmediate(col);
+                foreach (var ap in podRoot.GetComponentsInChildren<AeroPart>(true))
+                    if (ap != null) UnityEngine.Object.DestroyImmediate(ap);
+                foreach (var rb in podRoot.GetComponentsInChildren<Rigidbody>(true))
+                    if (rb != null) UnityEngine.Object.DestroyImmediate(rb);
+
+                foreach (var mr in podRoot.GetComponentsInChildren<MeshRenderer>(true))
+                    if (mr != null) UnityEngine.Object.DestroyImmediate(mr);
+                foreach (var smr in podRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (smr != null) UnityEngine.Object.DestroyImmediate(smr);
+                foreach (var mf in podRoot.GetComponentsInChildren<MeshFilter>(true))
+                    if (mf != null) UnityEngine.Object.DestroyImmediate(mf);
+
+                foreach (var gComp in podRoot.GetComponentsInChildren<Gun>(true))
+                {
+                    if (gComp != null)
+                    {
+                        gComp.enabled = true;
+                        for (Transform p = gComp.transform; p != null && p != prefabHolder.transform; p = p.parent)
+                            if (!p.gameObject.activeSelf) p.gameObject.SetActive(true);
+                    }
+                }
+                foreach (var au in podRoot.GetComponentsInChildren<AudioSource>(true))
+                {
+                    if (au != null)
+                    {
+                        au.enabled = true;
+                        for (Transform p = au.transform; p != null && p != prefabHolder.transform; p = p.parent)
+                            if (!p.gameObject.activeSelf) p.gameObject.SetActive(true);
+                    }
+                }
+
+                BuildGpu5GunPod3DVisuals(podRoot.transform, podRoot.layer, out Transform visRoot, out Transform barrelSpinTr);
+
+                // Check if srcMount is already a 30mm gun; if not, harvest authentic 30mm audio/VFX/ballistics from vanilla Brawler's 30mm Gun!
+                string srcTxt = (srcMount.jsonKey ?? "") + " " + (srcMount.name ?? "") + " " + (srcMount.mountName ?? "") + " " + (srcMount.info?.weaponName ?? "");
+                bool srcIs30mm = srcTxt.IndexOf("30mm", StringComparison.OrdinalIgnoreCase) >= 0;
+                Gun brawler30mm = srcIs30mm ? null : FindVanilla30mmRotaryDonorGun(enc);
+
+                WeaponInfo baseInfo = (brawler30mm != null && brawler30mm.info != null) ? brawler30mm.info : srcMount.info;
+                WeaponInfo podInfo = baseInfo != null
+                    ? UnityEngine.Object.Instantiate(baseInfo)
+                    : ScriptableObject.CreateInstance<WeaponInfo>();
+                podInfo.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                podInfo.name = "F4E_GPU5A_30mm_GunPod_Info";
+                podInfo.weaponName = Gpu5GunPodMountName;
+                podInfo.shortName = "GPU-5/A";
+                podInfo.description =
+                    "General Electric GPU-5/A Pave Claw external gun pod housing a 4-barrel GAU-13/A 30mm armor-piercing " +
+                    "Gatling cannon (353 rounds, 2,400 RPM) firing A-10-class 30x173mm PGU-14/B rounds. Inner Wing Pylons only.";
+                podInfo.gun = true;
+                podInfo.boresight = true;
+                podInfo.bomb = false;
+                podInfo.glideBomb = false;
+                podInfo.missile = false;
+                podInfo.nuclear = false;
+                podInfo.jammer = false;
+                podInfo.energy = false;
+                podInfo.cargo = false;
+                podInfo.troops = false;
+                podInfo.sling = false;
+                podInfo.hideInDisplay = false;
+                podInfo.fireInterval = 60f / Gpu5FireRateRpm;
+                podInfo.muzzleVelocity = 1010f;
+                podInfo.massPerRound = 0.70f;
+                podInfo.costPerRound = 0.002f;
+                // Ensure true heavy 30mm anti-armor ballistics even if cloned from a 20mm donor
+                if (!srcIs30mm && brawler30mm == null)
+                {
+                    podInfo.pierceDamage = Mathf.Max(podInfo.pierceDamage * 2.6f, 65f);
+                    podInfo.blastDamage = Mathf.Max(podInfo.blastDamage * 2.4f, 18f);
+                    podInfo.armorTierEffectiveness = Mathf.Max(podInfo.armorTierEffectiveness, 1.0f);
+                }
+
+                WeaponMount newMount = UnityEngine.Object.Instantiate(srcMount);
+                newMount.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                newMount.name = Gpu5GunPodJsonKey;
+                newMount.jsonKey = Gpu5GunPodJsonKey;
+                newMount.mountName = Gpu5GunPodMountName;
+                newMount.info = podInfo;
+                newMount.ammo = Gpu5AmmoCount;
+                Traverse.Create(newMount).Field("disabled").SetValue(false);
+                Traverse.Create(newMount).Field("isEventContent").SetValue(false);
+                newMount.emptyMass = 600f; // Real GPU-5/A empty ~1,325 lb + 353x 30mm = 847 kg (~1,867 lb loaded)
+                newMount.mass = 600f + Gpu5AmmoCount * podInfo.massPerRound;
+                newMount.emptyCost = 0.95f;
+                newMount.emptyDrag = 0.056f;
+                newMount.drag = 0.056f;
+                newMount.emptyRCS = 0.17f;
+                newMount.RCS = 0.17f;
+                newMount.tailHook = false;
+                newMount.missileBay = false;
+                newMount.turret = false;
+                newMount.radar = false;
+                newMount.countermeasure = false;
+                newMount.colorable = false;
+                newMount.Cargo = false;
+                newMount.Troops = false;
+                newMount.GunAmmo = false;
+                newMount.prefab = podRoot;
+
+                var gun = podRoot.GetComponentInChildren<Gun>(true);
+                if (gun != null)
+                {
+                    Vector3 origEuler = gun.transform.localEulerAngles;
+                    if (brawler30mm != null)
+                    {
+                        // Harvest authentic 30mm rotary audio clips, heavier tracers & armor impact VFX from vanilla 30mm Gun
+                        var tSrc = Traverse.Create(brawler30mm);
+                        var tDst = Traverse.Create(gun);
+                        string[] copyFields =
+                        {
+                            "fireStart", "fireSustained", "fireEnd",
+                            "tracerSize", "tracerColor", "tracerRatio", "recoilImpulse",
+                            "impactEffectGround", "impactEffectArmor", "impactEffectWater", "selfDestructEffect"
+                        };
+                        for (int fi = 0; fi < copyFields.Length; fi++)
+                        {
+                            object val = tSrc.Field(copyFields[fi]).GetValue();
+                            if (val != null) tDst.Field(copyFields[fi]).SetValue(val);
+                        }
+                    }
+                    else if (!srcIs30mm)
+                    {
+                        var tDst = Traverse.Create(gun);
+                        tDst.Field("tracerSize").SetValue(Mathf.Max(tDst.Field("tracerSize").GetValue<float>() * 1.45f, 0.36f));
+                        tDst.Field("recoilImpulse").SetValue(Mathf.Max(tDst.Field("recoilImpulse").GetValue<float>() * 2.2f, 450f));
+                    }
+                    bool hasNative30mmSust = Traverse.Create(gun).Field("fireSustained").GetValue<AudioClip>() != null;
+                    PrepareRotaryPodAudioOnPrefab(
+                        gun,
+                        targetPitch: hasNative30mmSust ? 0.96f : 0.74f,
+                        baseVolume: 0.46f,
+                        fallbackStart: CachedRotary20mmStart,
+                        fallbackSustained: CachedRotary20mmSustained,
+                        fallbackEnd: CachedRotary20mmEnd,
+                        out CachedGpu5Start,
+                        out CachedGpu5Sustained,
+                        out CachedGpu5End);
+                    ConfigureGpu5GunComponent(gun, podInfo, newMount, visRoot, barrelSpinTr, isSpawned: false);
+                    Plugin.Log.LogInfo($"[GPU-5/A] Boresight aligned (donor Gun localEuler was {origEuler}, native30mmLoop={hasNative30mmSust}).");
+                }
+
+                Traverse.Create(newMount).Field("disabled").SetValue(false);
+                Traverse.Create(newMount).Field("isEventContent").SetValue(false);
+                foreach (var nid in podRoot.GetComponentsInChildren<NetworkIdentity>(true))
+                    if (nid != null) UnityEngine.Object.DestroyImmediate(nid);
+
+                if (enc != null && enc.weaponMounts != null && !enc.weaponMounts.Contains(newMount))
+                {
+                    enc.weaponMounts.Add(newMount);
+                }
+
+                CachedGpu5GunPodMount = newMount;
+                Plugin.Log.LogInfo($"[GPU-5/A] Registered {Gpu5GunPodMountName} ({Gpu5GunPodJsonKey}, donor='{srcMount.name}', brawler30mm={brawler30mm != null}, ammo={newMount.ammo}, loadedMass={newMount.mass:F0}kg).");
+                return newMount;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[GPU-5/A] Failed to create 30mm gun pod mount: " + ex);
+                return null;
+            }
+        }
+
+        // =========================================================================
+        // 1E. BLU-27/B VIETNAM NAPALM CANISTERS (TER-3 & MER-6) + ROLLING INFERNO
+        // =========================================================================
+        internal const string NapalmTer3JsonKey = "F4E_BLU27B_Napalm_x3";
+        internal const string NapalmTer3MountName = "BLU-27/B Napalm x3";
+        internal const string NapalmMer6JsonKey = "F4E_BLU27B_Napalm_x6";
+        internal const string NapalmMer6MountName = "BLU-27/B Napalm x6";
+        internal const string NapalmMissileJsonKey = "F4E_BLU27B_Napalm_Bomb";
+
+        private static WeaponMount CachedNapalmTer3Mount;
+        private static WeaponMount CachedNapalmMer6Mount;
+        private static MissileDefinition CachedNapalmMissileDef;
+        private static WeaponInfo CachedNapalmWeaponInfo;
+        private static Texture2D CachedNapalmAlbedoTex;
+        private static Texture2D CachedNapalmNormalTex;
+        private static Mesh CachedNapalmBodyMesh;
+        private static Mesh CachedNapalmHardwareMesh;
+
+        internal static bool IsNapalmMount(WeaponMount m)
+        {
+            if (m == null) return false;
+            if (string.Equals(m.jsonKey, NapalmTer3JsonKey, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(m.jsonKey, NapalmMer6JsonKey, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrEmpty(m.name) && m.name.IndexOf("F4E_BLU27B", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(m.mountName) && m.mountName.IndexOf("BLU-27", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        internal static bool IsNapalmWeaponInfo(WeaponInfo wi)
+        {
+            if (wi == null) return false;
+            if (CachedNapalmWeaponInfo != null && wi == CachedNapalmWeaponInfo) return true;
+            if (!string.IsNullOrEmpty(wi.name) && wi.name.IndexOf("F4E_BLU27B", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (!string.IsNullOrEmpty(wi.weaponName) && wi.weaponName.IndexOf("BLU-27", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        private static void GetOrCreateNapalmTextures(out Texture2D albedo, out Texture2D normalMap)
+        {
+            if (CachedNapalmAlbedoTex != null && CachedNapalmNormalTex != null)
+            {
+                albedo = CachedNapalmAlbedoTex;
+                normalMap = CachedNapalmNormalTex;
+                return;
+            }
+
+            // 512x512 authentic Vietnam USAF BLU-27/B Finless Napalm Canister finish:
+            // Brushed unpainted bare silver-aluminum fuel tank body, olive-drab nose & tail cones,
+            // USAF incendiary crimson-red & golden-yellow hazard stripes, weld seams, and fill caps!
+            const int W = 512;
+            const int H = 512;
+            var alb = new Texture2D(W, H, TextureFormat.RGBA32, true, false)
+            {
+                name = "F4E_Napalm_AlbedoTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            var nrm = new Texture2D(W, H, TextureFormat.RGBA32, true, true)
+            {
+                name = "F4E_Napalm_NormalTex",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var colPx = new Color32[W * H];
+            var hBuf = new float[W * H];
+
+            for (int y = 0; y < H; y++)
+            {
+                float v = y / (float)H;
+                for (int x = 0; x < W; x++)
+                {
+                    float u = x / (float)W; // 0 = nose tip (+Z), 1 = tail tip (-Z)
+                    int hHash = ((x * 73856093) ^ (y * 19349663)) & 0xFF;
+                    int streakHash = (((x / 3) * 19349663) ^ (y * 83492791)) & 0xFF;
+                    float brushed = (streakHash / 255f - 0.5f) * 0.045f + (hHash / 255f - 0.5f) * 0.015f;
+
+                    float r, g, b;
+                    float hVal = 0.50f;
+
+                    if (u < 0.145f || u > 0.855f)
+                    {
+                        // Olive-drab painted ogive nose & tapered tail cap cones
+                        r = 0.255f + brushed * 0.5f;
+                        g = 0.285f + brushed * 0.5f;
+                        b = 0.205f + brushed * 0.4f;
+                    }
+                    else
+                    {
+                        // Classic Vietnam bare brushed silver-aluminum napalm tank skin
+                        float sheenVar = Mathf.Sin(u * 18.8f) * 0.028f;
+                        r = 0.765f + brushed + sheenVar;
+                        g = 0.775f + brushed + sheenVar;
+                        b = 0.785f + brushed + sheenVar;
+
+                        // USAF incendiary hazard stripes (bold fiery red-orange + bright yellow rings near nose & mid-body!)
+                        if (u >= 0.165f && u <= 0.198f)
+                        {
+                            r = 0.84f + brushed * 0.3f;
+                            g = 0.18f + brushed * 0.2f;
+                            b = 0.08f + brushed * 0.2f;
+                        }
+                        else if (u >= 0.202f && u <= 0.228f)
+                        {
+                            r = 0.92f + brushed * 0.3f;
+                            g = 0.74f + brushed * 0.3f;
+                            b = 0.09f + brushed * 0.2f;
+                        }
+                        else if (u >= 0.775f && u <= 0.802f)
+                        {
+                            r = 0.82f + brushed * 0.3f;
+                            g = 0.17f + brushed * 0.2f;
+                            b = 0.08f + brushed * 0.2f;
+                        }
+                    }
+
+                    // Prominent circumferential aluminum sheet-metal weld seams & clamping bands
+                    float[] weldUs = { 0.145f, 0.365f, 0.635f, 0.855f };
+                    for (int wi = 0; wi < weldUs.Length; wi++)
+                    {
+                        float du = Mathf.Abs(u - weldUs[wi]);
+                        if (du < 0.0055f)
+                        {
+                            float k = 1f - du / 0.0055f;
+                            r -= 0.22f * k; g -= 0.22f * k; b -= 0.22f * k;
+                            hVal += 0.28f * k; // raised welded bead!
+                        }
+                    }
+
+                    // Stenciled dark technical block markings on both sides (u = 0.42..0.58)
+                    bool onFlank = Mathf.Abs(v - 0.25f) < 0.052f || Mathf.Abs(v - 0.75f) < 0.052f;
+                    if (onFlank && u >= 0.41f && u <= 0.59f)
+                    {
+                        bool inLetterBand = (Mathf.Abs(v - 0.25f) < 0.018f || Mathf.Abs(v - 0.75f) < 0.018f);
+                        bool inDash = ((x / 5) % 2 == 0) && ((y / 4) % 2 == 0);
+                        if (inLetterBand && inDash)
+                        {
+                            r = 0.14f; g = 0.15f; b = 0.16f;
+                        }
+                    }
+
+                    // Subtle underside grime & oil streaks
+                    float bellyDist = Mathf.Abs(v - 0.50f);
+                    if (bellyDist < 0.16f)
+                    {
+                        float dirt = (1f - bellyDist / 0.16f) * 0.08f;
+                        r -= dirt; g -= dirt; b -= dirt * 0.9f;
+                    }
+
+                    int idx = y * W + x;
+                    hBuf[idx] = hVal;
+                    colPx[idx] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            var nrmPx = new Color32[W * H];
+            for (int y = 0; y < H; y++)
+            {
+                int ym = (y - 1 + H) % H;
+                int yp = (y + 1) % H;
+                for (int x = 0; x < W; x++)
+                {
+                    int xm = (x - 1 + W) % W;
+                    int xp = (x + 1) % W;
+                    float dx = (hBuf[y * W + xp] - hBuf[y * W + xm]) * 2.5f;
+                    float dy = (hBuf[yp * W + x] - hBuf[ym * W + x]) * 2.5f;
+                    Vector3 n = new Vector3(-dx, -dy, 1f).normalized;
+                    nrmPx[y * W + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            alb.SetPixels32(colPx);
+            alb.Apply(true, true);
+            nrm.SetPixels32(nrmPx);
+            nrm.Apply(true, true);
+
+            CachedNapalmAlbedoTex = alb;
+            CachedNapalmNormalTex = nrm;
+            albedo = alb;
+            normalMap = nrm;
+        }
+
+        private static GameObject BuildNapalmCanisterVisual(Transform parent, int layer, string rootName)
+        {
+            GetOrCreateNapalmTextures(out Texture2D alb, out Texture2D nrm);
+
+            if (CachedNapalmBodyMesh == null)
+            {
+                // Authentic finless Vietnam BLU-27/B cigar/teardrop napalm canister (L = 2.44m, R = 0.215m -> 36cm clean gap on MER-6!)
+                var canisterProfile = new (float z, float r)[]
+                {
+                    (-1.22f, 0.002f),
+                    (-1.19f, 0.056f),
+                    (-1.10f, 0.118f),
+                    (-0.94f, 0.172f),
+                    (-0.74f, 0.204f),
+                    (-0.56f, 0.215f),
+                    ( 0.56f, 0.215f),
+                    ( 0.74f, 0.204f),
+                    ( 0.94f, 0.172f),
+                    ( 1.10f, 0.118f),
+                    ( 1.19f, 0.056f),
+                    ( 1.22f, 0.002f)
+                };
+                CachedNapalmBodyMesh = BuildRevolutionMesh("F4E_Napalm_BodyMesh", canisterProfile, 28);
+            }
+
+            if (CachedNapalmHardwareMesh == null)
+            {
+                var hwMb = new CockpitMeshBuilder();
+                // Front & rear AN-M173 impact igniter fuze plugs
+                hwMb.CylinderBetween(new Vector3(0f, 0f,  1.20f), new Vector3(0f, 0f,  1.29f), 0.024f, 10);
+                hwMb.CylinderBetween(new Vector3(0f, 0f, -1.20f), new Vector3(0f, 0f, -1.28f), 0.022f, 10);
+                // Twin dorsal steel suspension lugs (14-inch NATO lug spacing = 0.356m) + dorsal fill cap!
+                hwMb.AxisBox(new Vector3(0f, 0.226f,  0.178f), new Vector3(0.022f, 0.032f, 0.052f));
+                hwMb.AxisBox(new Vector3(0f, 0.226f, -0.178f), new Vector3(0.022f, 0.032f, 0.052f));
+                hwMb.CylinderBetween(new Vector3(0.095f, 0.185f, 0.42f), new Vector3(0.115f, 0.215f, 0.42f), 0.032f, 10);
+                CachedNapalmHardwareMesh = hwMb.ToMesh("F4E_Napalm_HardwareMesh");
+            }
+
+            Material matBody = CreateColdWarTexturedMat(
+                "F4E_Napalm_BodyMat",
+                alb,
+                nrm,
+                Color.white,
+                metallic: 0.70f,
+                smoothness: 0.54f,
+                bumpScale: 1.0f);
+            Material matSteel = CreateColdWarLitMat("F4E_Napalm_SteelMat", new Color(0.24f, 0.26f, 0.25f, 1f), 0.72f, 0.42f);
+
+            var rootGo = new GameObject(rootName) { layer = layer };
+            rootGo.transform.SetParent(parent, false);
+            rootGo.transform.localPosition = Vector3.zero;
+            rootGo.transform.localRotation = Quaternion.identity;
+            rootGo.transform.localScale = Vector3.one;
+
+            void AddPart(string name, Mesh mesh, Material mat)
+            {
+                var go = new GameObject(name) { layer = layer };
+                go.transform.SetParent(rootGo.transform, false);
+                go.transform.localPosition = Vector3.zero;
+                go.transform.localRotation = Quaternion.identity;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+            }
+
+            AddPart("F4E_Napalm_Body", CachedNapalmBodyMesh, matBody);
+            AddPart("F4E_Napalm_FuzeAndLugs", CachedNapalmHardwareMesh, matSteel);
+            return rootGo;
+        }
+
+        private static void ReplaceBombVisualWithNapalm(Transform bombHolder, int layer)
+        {
+            if (bombHolder == null) return;
+            foreach (var mr in bombHolder.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (mr == null || mr.gameObject.name.StartsWith("F4E_Napalm_", StringComparison.Ordinal)) continue;
+                UnityEngine.Object.DestroyImmediate(mr);
+            }
+            foreach (var smr in bombHolder.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr.gameObject.name.StartsWith("F4E_Napalm_", StringComparison.Ordinal)) continue;
+                UnityEngine.Object.DestroyImmediate(smr);
+            }
+            foreach (var mf in bombHolder.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.gameObject.name.StartsWith("F4E_Napalm_", StringComparison.Ordinal)) continue;
+                UnityEngine.Object.DestroyImmediate(mf);
+            }
+
+            if (bombHolder.Find("F4E_Napalm_MountedCanister") == null)
+            {
+                BuildNapalmCanisterVisual(bombHolder, layer, "F4E_Napalm_MountedCanister");
+            }
+        }
+
+        internal static void EnsureNapalmBombMounts(Encyclopedia enc)
+        {
+            if (CachedNapalmTer3Mount != null && CachedNapalmMer6Mount != null &&
+                CachedNapalmTer3Mount.prefab != null && CachedNapalmMer6Mount.prefab != null)
+            {
+                return;
+            }
+
+            try
+            {
+                var allMounts = new List<WeaponMount>();
+                if (enc != null && enc.weaponMounts != null)
+                    allMounts.AddRange(enc.weaponMounts.Where(m => m != null));
+                try
+                {
+                    foreach (var m in Resources.FindObjectsOfTypeAll<WeaponMount>())
+                        if (m != null && !allMounts.Contains(m)) allMounts.Add(m);
+                }
+                catch { }
+
+                // Find vanilla unguided 250kg triple bomb mount (bomb_250_triple / PAB-250 x3) as exact ballistic & TER rack donor!
+                WeaponMount srcTerMount = allMounts
+                    .Where(m => m != null && m.prefab != null && !m.turret && !m.missileBay && !m.Cargo && !m.Troops && !m.GunAmmo &&
+                                !IsNapalmMount(m) && m.ammo == 3 &&
+                                m.info != null && m.info.bomb && !m.info.glideBomb && !m.info.nuclear && !m.info.laserGuided)
+                    .OrderByDescending(m =>
+                    {
+                        int score = 0;
+                        string txt = (m.jsonKey ?? "") + " " + (m.name ?? "") + " " + (m.mountName ?? "") + " " + (m.info.weaponName ?? "");
+                        if (string.Equals(m.name, "bomb_250_triple", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(m.jsonKey, "bomb_250_triple", StringComparison.OrdinalIgnoreCase)) score += 3000;
+                        if (txt.IndexOf("250", StringComparison.OrdinalIgnoreCase) >= 0) score += 1500;
+                        if (txt.IndexOf("pab", StringComparison.OrdinalIgnoreCase) >= 0) score += 800;
+                        if (txt.IndexOf("lr", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("glide", StringComparison.OrdinalIgnoreCase) >= 0) score -= 2500;
+                        return score;
+                    })
+                    .FirstOrDefault();
+
+                if (srcTerMount == null)
+                {
+                    // Fallback: any unguided conventional bomb mount
+                    srcTerMount = allMounts.FirstOrDefault(m => m != null && m.prefab != null && !m.turret && !m.missileBay &&
+                        !IsNapalmMount(m) && m.info != null && m.info.bomb && !m.info.glideBomb && !m.info.nuclear);
+                }
+
+                if (srcTerMount == null || srcTerMount.prefab == null || srcTerMount.info == null)
+                {
+                    Plugin.Log.LogWarning("[BLU-27/B] Could not find vanilla iron bomb WeaponMount donor.");
+                    return;
+                }
+
+                GameObject srcMissilePrefab = srcTerMount.info.weaponPrefab;
+                MissileDefinition srcMissileDef = null;
+                var srcMl = srcTerMount.prefab.GetComponentInChildren<MissileLauncher>(true);
+                if (srcMl != null && srcMl.missile != null)
+                {
+                    srcMissileDef = srcMl.missile;
+                    if (srcMissilePrefab == null) srcMissilePrefab = srcMissileDef.unitPrefab;
+                }
+                if (srcMissileDef == null && srcMissilePrefab != null)
+                {
+                    var mComp = srcMissilePrefab.GetComponent<Missile>();
+                    if (mComp != null && mComp.definition is MissileDefinition md) srcMissileDef = md;
+                }
+                if (srcMissileDef == null && enc != null && enc.missiles != null && srcMissilePrefab != null)
+                {
+                    srcMissileDef = enc.missiles.FirstOrDefault(md => md != null && md.unitPrefab == srcMissilePrefab);
+                }
+
+                if (srcMissilePrefab == null)
+                {
+                    Plugin.Log.LogWarning("[BLU-27/B] Donor bomb mount has no weaponPrefab/Missile prefab.");
+                    return;
+                }
+
+                if (prefabHolder == null)
+                {
+                    prefabHolder = new GameObject("F4PhantomMod_PrefabHolder");
+                    prefabHolder.SetActive(false);
+                    UnityEngine.Object.DontDestroyOnLoad(prefabHolder);
+                }
+
+                // 1. Build live falling BLU-27/B Napalm Missile prefab + MissileDefinition + shared WeaponInfo
+                if (CachedNapalmMissileDef == null || CachedNapalmWeaponInfo == null)
+                {
+                    GameObject napalmMissilePrefab = UnityEngine.Object.Instantiate(srcMissilePrefab, prefabHolder.transform);
+                    napalmMissilePrefab.name = NapalmMissileJsonKey + "_Prefab";
+                    napalmMissilePrefab.transform.localPosition = Vector3.zero;
+                    napalmMissilePrefab.transform.localRotation = Quaternion.identity;
+                    napalmMissilePrefab.transform.localScale = Vector3.one;
+                    napalmMissilePrefab.SetActive(true);
+
+                    // Strip donor bomb meshes completely and replace with our tumbling finless aluminum BLU-27/B canister!
+                    foreach (var mr in napalmMissilePrefab.GetComponentsInChildren<MeshRenderer>(true))
+                        if (mr != null) UnityEngine.Object.DestroyImmediate(mr);
+                    foreach (var smr in napalmMissilePrefab.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        if (smr != null) UnityEngine.Object.DestroyImmediate(smr);
+                    foreach (var mf in napalmMissilePrefab.GetComponentsInChildren<MeshFilter>(true))
+                        if (mf != null) UnityEngine.Object.DestroyImmediate(mf);
+                    GameObject meshPivot = BuildNapalmCanisterVisual(napalmMissilePrefab.transform, napalmMissilePrefab.layer, "F4E_Napalm_MeshPivot");
+
+                    var napalmBeh = napalmMissilePrefab.GetComponent<F4NapalmBombBehavior>() ?? napalmMissilePrefab.AddComponent<F4NapalmBombBehavior>();
+                    napalmBeh.meshPivot = meshPivot.transform;
+
+                    MissileDefinition napalmDef = srcMissileDef != null
+                        ? UnityEngine.Object.Instantiate(srcMissileDef)
+                        : ScriptableObject.CreateInstance<MissileDefinition>();
+                    napalmDef.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                    napalmDef.name = NapalmMissileJsonKey;
+                    napalmDef.jsonKey = NapalmMissileJsonKey;
+                    napalmDef.unitName = "BLU-27/B Napalm";
+                    napalmDef.bogeyName = "Napalm";
+                    napalmDef.code = "BLU-27";
+                    napalmDef.description = "Vietnam-era BLU-27/B unguided finless 250 kg Napalm-B incendiary canister.";
+                    napalmDef.mass = 250f;
+                    napalmDef.value = 0.25f;
+                    napalmDef.unitPrefab = napalmMissilePrefab;
+                    napalmDef.dontAutomaticallyAddToEncyclopedia = false;
+
+                    WeaponInfo napalmInfo = UnityEngine.Object.Instantiate(srcTerMount.info);
+                    napalmInfo.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                    napalmInfo.name = "F4E_BLU27B_Napalm_Info";
+                    napalmInfo.weaponName = "BLU-27/B Napalm";
+                    napalmInfo.shortName = "BLU-27/B";
+                    napalmInfo.description =
+                        "Vietnam-era BLU-27/B unguided finless bare-aluminum napalm canister (250 kg) filled with thickened Napalm-B " +
+                        "gelled fuel. Drops ballistically with no seeker guidance, tumbles after release, and splashes a rolling carpet " +
+                        "of roaring orange fire and towering black smoke across convoys, aircraft, airbases, and structures.";
+                    napalmInfo.weaponPrefab = napalmMissilePrefab;
+                    napalmInfo.bomb = true;
+                    napalmInfo.glideBomb = false;
+                    napalmInfo.missile = false;
+                    napalmInfo.gun = false;
+                    napalmInfo.nuclear = false;
+                    napalmInfo.jammer = false;
+                    napalmInfo.energy = false;
+                    napalmInfo.laserGuided = false;
+                    napalmInfo.boresight = false;
+                    napalmInfo.cargo = false;
+                    napalmInfo.troops = false;
+                    napalmInfo.sling = false;
+                    napalmInfo.hideInDisplay = false;
+                    napalmInfo.massPerRound = 250f;
+                    napalmInfo.costPerRound = 0.25f;
+                    napalmInfo.blastDamage = 18f;
+                    napalmInfo.pierceDamage = 4f;
+
+                    // Strip donor OpticalSeekerBomb and replace with pure unguided ballistic bomb seeker (CCIP free-fall only, zero target steering!)
+                    float tangibleDelay = 0.30f;
+                    float armDelay = 0.35f;
+                    foreach (var oldSeeker in napalmMissilePrefab.GetComponents<MissileSeeker>())
+                    {
+                        if (oldSeeker == null) continue;
+                        if (oldSeeker is OpticalSeekerBomb)
+                        {
+                            try
+                            {
+                                var tOld = Traverse.Create(oldSeeker);
+                                float td = tOld.Field("tangibleDelay").GetValue<float>();
+                                float ad = tOld.Field("armDelay").GetValue<float>();
+                                if (td > 0.05f && td < 1.5f) tangibleDelay = Mathf.Clamp(td, 0.25f, 0.55f);
+                                if (ad > 0.05f && ad < 1.5f) armDelay = Mathf.Clamp(ad, 0.30f, 0.65f);
+                            }
+                            catch { }
+                        }
+                        UnityEngine.Object.DestroyImmediate(oldSeeker);
+                    }
+                    var unguidedSeeker = napalmMissilePrefab.AddComponent<F4UnguidedBombSeeker>();
+                    unguidedSeeker.tangibleDelay = tangibleDelay;
+                    unguidedSeeker.armDelay = armDelay;
+                    unguidedSeeker.triggerMissileWarning = false;
+                    unguidedSeeker.proximityFuse = false;
+
+                    var missileComp = napalmMissilePrefab.GetComponent<Missile>();
+                    if (missileComp != null)
+                    {
+                        missileComp.definition = napalmDef;
+                        var tMis = Traverse.Create(missileComp);
+                        tMis.Field("info").SetValue(napalmInfo);
+                        tMis.Field("seeker").SetValue(unguidedSeeker);
+                        tMis.Field("mass").SetValue(250f);
+                        tMis.Field("blastYield").SetValue(14f); // Moderate concussive thump; primary kill power is our oval rolling napalm inferno!
+                        tMis.Field("pierceDamage").SetValue(4f);
+                        tMis.Field("impactFuse").SetValue(true);
+                        tMis.Field("impactFuseDelay").SetValue(0f);
+
+                        // Authentic high-drag finless tumbling BLU-27/B aerodynamics (~4.5x iron bomb drag, zero lift):
+                        // HUDBombingState.CCIPTrajectory reads dragCurve + finArea automatically, so CCIP matches the steep retarded drop!
+                        try
+                        {
+                            float donorFin = tMis.Field("finArea").GetValue<float>();
+                            var donorDrag = tMis.Field("dragCurve").GetValue<AnimationCurve>();
+                            float donorCd0 = (donorDrag != null) ? Mathf.Max(0.05f, donorDrag.Evaluate(0.008726646f)) : 0.12f;
+                            float napalmFinArea = Mathf.Max(donorFin, 0.48f);
+                            float targetCdArea = Mathf.Clamp(Mathf.Max(donorCd0 * Mathf.Max(donorFin, 0.12f) * 4.5f, 0.34f), 0.32f, 0.44f);
+                            float targetCd = targetCdArea / napalmFinArea;
+
+                            var highDragCurve = new AnimationCurve(
+                                new Keyframe(0.0f, targetCd),
+                                new Keyframe(0.5f, targetCd * 1.15f),
+                                new Keyframe(1.57f, targetCd * 1.35f));
+                            var zeroLiftCurve = new AnimationCurve(
+                                new Keyframe(0.0f, 0.0f),
+                                new Keyframe(1.57f, 0.0f));
+
+                            tMis.Field("finArea").SetValue(napalmFinArea);
+                            tMis.Field("dragCurve").SetValue(highDragCurve);
+                            tMis.Field("liftCurve").SetValue(zeroLiftCurve);
+                            tMis.Field("supersonicDrag").SetValue(0.28f);
+                            napalmInfo.dragCoef = targetCd;
+                        }
+                        catch { }
+
+                        // Clear donor foldingFins array so DeployFins() directly applies finArea without trying to animate stripped donor fins.
+                        try
+                        {
+                            var ffField = typeof(Missile).GetField("foldingFins", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                            if (ffField != null && ffField.FieldType.IsArray)
+                            {
+                                var elemType = ffField.FieldType.GetElementType();
+                                if (elemType != null)
+                                    ffField.SetValue(missileComp, Array.CreateInstance(elemType, 0));
+                            }
+                        }
+                        catch { }
+
+                        // Suppress generic grey vanilla HE dirt/concrete blast puff so our horizontal oval napalm fireball owns 100% of the detonation visuals!
+                        var silentFx = prefabHolder.transform.Find("F4E_Napalm_SilentWarheadFx")?.gameObject;
+                        if (silentFx == null)
+                        {
+                            silentFx = new GameObject("F4E_Napalm_SilentWarheadFx");
+                            silentFx.transform.SetParent(prefabHolder.transform, false);
+                            silentFx.SetActive(true);
+                        }
+                        // Harvest Nuclear Option's native soft-edged scorch decal material from the donor bomb BEFORE swapping warhead VFX!
+                        object warheadBoxed = tMis.Field("warhead").GetValue();
+                        if (warheadBoxed != null)
+                        {
+                            var tWh = Traverse.Create(warheadBoxed);
+                            var origTerrainFx = tWh.Field("terrainEffect").GetValue<GameObject>();
+                            F4NapalmInfernoZone.HarvestNativeScorchMaterial(origTerrainFx);
+                            tWh.Field("terrainEffect").SetValue(silentFx);
+                            tWh.Field("armorEffect").SetValue(silentFx);
+                            tWh.Field("airEffect").SetValue(silentFx);
+                            tWh.Field("waterSurfaceEffect").SetValue(silentFx);
+                            tWh.Field("underwaterEffect").SetValue(silentFx);
+                            tMis.Field("warhead").SetValue(warheadBoxed);
+                        }
+                    }
+
+                    var mNetId = napalmMissilePrefab.GetComponent<NetworkIdentity>() ?? napalmMissilePrefab.AddComponent<NetworkIdentity>();
+                    int mHash = ComputeStablePrefabHash(NapalmMissileJsonKey + "_Prefab_v1");
+                    mNetId.PrefabHash = mHash;
+                    mNetId.ClearNetworkBehaviourCache();
+                    var tMNet = Traverse.Create(mNetId);
+                    tMNet.Field("_hasSpawned").SetValue(false);
+                    tMNet.Field("_sceneId").SetValue(0UL);
+
+                    if (enc != null && enc.missiles != null && !enc.missiles.Contains(napalmDef))
+                    {
+                        enc.missiles.Add(napalmDef);
+                    }
+
+                    CachedNapalmMissileDef = napalmDef;
+                    CachedNapalmWeaponInfo = napalmInfo;
+                }
+
+                // 2. Build TER-3 Rack: BLU-27/B Napalm x3 (Centerline, Inner Wing, Outer Wing)
+                if (CachedNapalmTer3Mount == null || CachedNapalmTer3Mount.prefab == null)
+                {
+                    GameObject ter3Prefab = UnityEngine.Object.Instantiate(srcTerMount.prefab, prefabHolder.transform);
+                    ter3Prefab.name = NapalmTer3JsonKey + "_Prefab";
+                    ter3Prefab.transform.localPosition = Vector3.zero;
+                    ter3Prefab.transform.localRotation = Quaternion.identity;
+                    ter3Prefab.transform.localScale = Vector3.one;
+                    ter3Prefab.SetActive(true);
+
+                    // Swap mounted bomb meshes on MountedMissile children AND/OR MissileLauncher launchTransforms!
+                    foreach (var mm in ter3Prefab.GetComponentsInChildren<MountedMissile>(true))
+                    {
+                        if (mm == null) continue;
+                        ReplaceBombVisualWithNapalm(mm.transform, ter3Prefab.layer);
+                    }
+                    foreach (var ml in ter3Prefab.GetComponentsInChildren<MissileLauncher>(true))
+                    {
+                        if (ml == null) continue;
+                        ml.missile = CachedNapalmMissileDef;
+                        var lts = Traverse.Create(ml).Field("launchTransforms").GetValue<Transform[]>();
+                        if (lts != null)
+                        {
+                            for (int i = 0; i < lts.Length; i++)
+                                ReplaceBombVisualWithNapalm(lts[i], ter3Prefab.layer);
+                        }
+                    }
+
+                    WeaponMount ter3Mount = UnityEngine.Object.Instantiate(srcTerMount);
+                    ter3Mount.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                    ter3Mount.name = NapalmTer3JsonKey;
+                    ter3Mount.jsonKey = NapalmTer3JsonKey;
+                    ter3Mount.mountName = NapalmTer3MountName;
+                    ter3Mount.info = CachedNapalmWeaponInfo;
+                    ter3Mount.ammo = 3;
+                    Traverse.Create(ter3Mount).Field("disabled").SetValue(false);
+                    Traverse.Create(ter3Mount).Field("isEventContent").SetValue(false);
+                    ter3Mount.emptyMass = 45f;
+                    ter3Mount.mass = 45f + 3f * 250f; // 795 kg
+                    ter3Mount.emptyCost = 0.25f;
+                    ter3Mount.tailHook = false;
+                    ter3Mount.missileBay = false;
+                    ter3Mount.turret = false;
+                    ter3Mount.radar = false;
+                    ter3Mount.countermeasure = false;
+                    ter3Mount.Cargo = false;
+                    ter3Mount.Troops = false;
+                    ter3Mount.GunAmmo = false;
+                    ter3Mount.prefab = ter3Prefab;
+
+                    foreach (var w in ter3Prefab.GetComponentsInChildren<Weapon>(true))
+                    {
+                        if (w == null) continue;
+                        w.info = CachedNapalmWeaponInfo;
+                        Traverse.Create(w).Field("mount").SetValue(ter3Mount);
+                    }
+
+                    // Vanilla WeaponMount prefabs must NOT carry a nested Mirage NetworkIdentity
+                    foreach (var nid in ter3Prefab.GetComponentsInChildren<NetworkIdentity>(true))
+                        if (nid != null) UnityEngine.Object.DestroyImmediate(nid);
+
+                    if (enc != null && enc.weaponMounts != null && !enc.weaponMounts.Contains(ter3Mount))
+                    {
+                        enc.weaponMounts.Add(ter3Mount);
+                    }
+                    CachedNapalmTer3Mount = ter3Mount;
+                }
+
+                // 3. Build MER-6 Rack: BLU-27/B Napalm x6 (Centerline & Outer Wing — tandem twin TER-3 + MER spine!)
+                if (CachedNapalmMer6Mount == null || CachedNapalmMer6Mount.prefab == null)
+                {
+                    GameObject mer6Prefab = new GameObject(NapalmMer6JsonKey + "_Prefab");
+                    mer6Prefab.transform.SetParent(prefabHolder.transform, false);
+                    mer6Prefab.transform.localPosition = Vector3.zero;
+                    mer6Prefab.transform.localRotation = Quaternion.identity;
+                    mer6Prefab.transform.localScale = Vector3.one;
+                    mer6Prefab.SetActive(true);
+
+                    GameObject fwd = UnityEngine.Object.Instantiate(CachedNapalmTer3Mount.prefab, mer6Prefab.transform);
+                    fwd.name = "F4E_Napalm_MER_Fwd";
+                    fwd.transform.localPosition = new Vector3(0f, 0f, 1.40f);
+                    fwd.transform.localRotation = Quaternion.identity;
+                    fwd.transform.localScale = Vector3.one;
+                    fwd.SetActive(true);
+
+                    GameObject aft = UnityEngine.Object.Instantiate(CachedNapalmTer3Mount.prefab, mer6Prefab.transform);
+                    aft.name = "F4E_Napalm_MER_Aft";
+                    aft.transform.localPosition = new Vector3(0f, 0f, -1.40f);
+                    aft.transform.localRotation = Quaternion.identity;
+                    aft.transform.localScale = Vector3.one;
+                    aft.SetActive(true);
+
+                    // Clean USAF grey MER-6 central spine beam connecting both 3-canister clusters
+                    var spineMb = new CockpitMeshBuilder();
+                    spineMb.AxisBox(new Vector3(0f, 0.01f, 0f), new Vector3(0.14f, 0.065f, 3.45f));
+                    var spineGo = new GameObject("F4E_Napalm_MER_Spine") { layer = mer6Prefab.layer };
+                    spineGo.transform.SetParent(mer6Prefab.transform, false);
+                    spineGo.AddComponent<MeshFilter>().sharedMesh = spineMb.ToMesh("F4E_Napalm_MerSpineMesh");
+                    var spineMr = spineGo.AddComponent<MeshRenderer>();
+                    spineMr.sharedMaterial = CreateColdWarLitMat("F4E_Napalm_MerBeamMat", new Color(0.56f, 0.58f, 0.57f, 1f), 0.28f, 0.36f);
+
+                    // Strip duplicate child NetworkIdentities from tandem copies
+                    foreach (var nid in mer6Prefab.GetComponentsInChildren<NetworkIdentity>(true))
+                    {
+                        if (nid != null && nid.gameObject != mer6Prefab)
+                            UnityEngine.Object.DestroyImmediate(nid);
+                    }
+
+                    WeaponMount mer6Mount = UnityEngine.Object.Instantiate(CachedNapalmTer3Mount);
+                    mer6Mount.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                    mer6Mount.name = NapalmMer6JsonKey;
+                    mer6Mount.jsonKey = NapalmMer6JsonKey;
+                    mer6Mount.mountName = NapalmMer6MountName;
+                    mer6Mount.info = CachedNapalmWeaponInfo; // Same WeaponInfo instance -> unifies x3 + x6 into ONE station!
+                    mer6Mount.ammo = 6;
+                    Traverse.Create(mer6Mount).Field("disabled").SetValue(false);
+                    Traverse.Create(mer6Mount).Field("isEventContent").SetValue(false);
+                    mer6Mount.emptyMass = 120f;
+                    mer6Mount.mass = 120f + 6f * 250f; // 1,620 kg
+                    mer6Mount.emptyCost = 0.45f;
+                    mer6Mount.prefab = mer6Prefab;
+
+                    foreach (var w in mer6Prefab.GetComponentsInChildren<Weapon>(true))
+                    {
+                        if (w == null) continue;
+                        w.info = CachedNapalmWeaponInfo;
+                        Traverse.Create(w).Field("mount").SetValue(mer6Mount);
+                    }
+
+                    // Vanilla WeaponMount prefabs must NOT carry a nested Mirage NetworkIdentity
+                    foreach (var nid in mer6Prefab.GetComponentsInChildren<NetworkIdentity>(true))
+                        if (nid != null) UnityEngine.Object.DestroyImmediate(nid);
+
+                    if (enc != null && enc.weaponMounts != null && !enc.weaponMounts.Contains(mer6Mount))
+                    {
+                        enc.weaponMounts.Add(mer6Mount);
+                    }
+                    CachedNapalmMer6Mount = mer6Mount;
+                }
+
+                F4NapalmInfernoZone.HarvestNativeFuelVfx(enc);
+                Plugin.Log.LogInfo($"[BLU-27/B] Registered {NapalmTer3MountName} ({CachedNapalmTer3Mount.mass:F0}kg) & {NapalmMer6MountName} ({CachedNapalmMer6Mount.mass:F0}kg) + MissileDef '{NapalmMissileJsonKey}'.");
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[BLU-27/B] Failed to create napalm bomb mounts: " + ex);
             }
         }
 
@@ -988,6 +3762,1330 @@ namespace F4PhantomMod
                 domeMr.shadowCastingMode = ShadowCastingMode.Off;
                 domeMr.receiveShadows = false;
             }
+        }
+    }
+
+    // =========================================================================
+    // BLU-27/B PURE UNGUIDED BALLISTIC BOMB SEEKER & TUMBLING FLIGHT BEHAVIOR
+    // =========================================================================
+    public class F4UnguidedBombSeeker : MissileSeeker
+    {
+        public float tangibleDelay = 0.30f;
+        public float armDelay = 0.35f;
+
+        private static readonly FieldInfo CurrentFinAreaField =
+            typeof(Missile).GetField("currentFinArea", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private bool finsInitialized;
+        private bool armTriggered;
+        private float tumbleDragFactor = 1f;
+
+        public override string GetSeekerType() => "Unguided";
+        public override float GetSeekerThreat() => 0f;
+        public override float GetMinSpeed() => 0f;
+
+        public override void Initialize(Unit target, GlobalPosition aimpoint)
+        {
+            if (missile == null) missile = GetComponent<Missile>();
+            targetUnit = null;
+            triggerMissileWarning = false;
+            proximityFuse = false;
+            finsInitialized = false;
+            armTriggered = false;
+            // Zero-mean natural per-canister drag variance & carpet scatter so mean impact hits dead-on CCIP!
+            tumbleDragFactor = UnityEngine.Random.Range(0.90f, 1.10f);
+
+            if (missile == null) return;
+            if (missile.IsServer && missile.targetID.IsValid)
+            {
+                missile.SetTarget(null);
+            }
+
+            if (missile.IsServer && missile.rb != null)
+            {
+                Vector3 fwd = missile.rb.linearVelocity.sqrMagnitude > 9f
+                    ? missile.rb.linearVelocity.normalized
+                    : missile.transform.forward;
+                Vector3 right = Vector3.Cross(Vector3.up, fwd);
+                if (right.sqrMagnitude < 0.01f) right = missile.transform.right;
+                right.Normalize();
+
+                Vector3 scatterVel =
+                    right * UnityEngine.Random.Range(-6.5f, 6.5f) +
+                    fwd * UnityEngine.Random.Range(-4.5f, 4.5f) +
+                    Vector3.up * UnityEngine.Random.Range(-1.2f, 1.2f);
+                missile.rb.linearVelocity += scatterVel;
+            }
+            AlignAimpointToBallisticVelocity();
+        }
+
+        public override void Seek()
+        {
+            if (missile == null || missile.disabled) return;
+
+            if (missile.IsServer && missile.targetID.IsValid)
+            {
+                missile.SetTarget(null);
+            }
+
+            if (!finsInitialized)
+            {
+                finsInitialized = true;
+                missile.DeployFins();
+                if (CurrentFinAreaField != null)
+                {
+                    float baseFin = missile.GetFinArea();
+                    CurrentFinAreaField.SetValue(missile, baseFin * tumbleDragFactor);
+                }
+            }
+
+            if (!missile.IsTangible() && missile.timeSinceSpawn >= tangibleDelay)
+            {
+                missile.SetTangible(true);
+            }
+
+            if (!armTriggered && missile.timeSinceSpawn >= armDelay)
+            {
+                armTriggered = true;
+                missile.Arm();
+            }
+
+            // Keep physics body weathercocked at ~0° AoA along relative airflow (zero lift / zero target steering)
+            // so the falling canister follows a pure unguided gravity+drag arc matching the HUD CCIP pipper!
+            AlignAimpointToBallisticVelocity();
+        }
+
+        private void AlignAimpointToBallisticVelocity()
+        {
+            if (missile == null) return;
+            Vector3 airVel = missile.rb != null ? missile.rb.linearVelocity : missile.transform.forward * 100f;
+            if (NetworkSceneSingleton<LevelInfo>.i != null)
+            {
+                airVel -= NetworkSceneSingleton<LevelInfo>.i.GetWind(missile.GlobalPosition());
+            }
+            if (airVel.sqrMagnitude > 1f)
+            {
+                missile.SetAimpoint(missile.GlobalPosition() + airVel.normalized * 1000f, Vector3.zero);
+            }
+        }
+    }
+
+    public class F4NapalmBombBehavior : MonoBehaviour
+    {
+        public Transform meshPivot;
+        internal Vector3 lastVelocity = Vector3.forward * 180f;
+        internal bool infernoSpawned;
+
+        private Rigidbody rb;
+        private Vector3 tumbleAxis;
+        private float tumbleSpeedDeg;
+        private float elapsed;
+
+        private void Awake()
+        {
+            rb = GetComponent<Rigidbody>();
+            if (meshPivot == null) meshPivot = transform.Find("F4E_Napalm_MeshPivot");
+            // Finless napalm canisters pitch nose-over-tail unpredictably on release!
+            float dir = UnityEngine.Random.value > 0.5f ? 1f : -1f;
+            tumbleAxis = new Vector3(dir, UnityEngine.Random.Range(-0.28f, 0.28f), UnityEngine.Random.Range(-0.22f, 0.22f)).normalized;
+            tumbleSpeedDeg = UnityEngine.Random.Range(155f, 245f);
+        }
+
+        private void Update()
+        {
+            elapsed += Time.deltaTime;
+            if (rb != null && rb.linearVelocity.sqrMagnitude > 25f)
+            {
+                lastVelocity = rb.linearVelocity;
+            }
+            if (meshPivot != null && elapsed > 0.16f)
+            {
+                // Ramp tumble smoothly right after clearing the ejector rack (physics RB keeps exact CCIP ballistic arc!)
+                float ramp = Mathf.Clamp01((elapsed - 0.16f) / 0.55f);
+                meshPivot.Rotate(tumbleAxis, tumbleSpeedDeg * ramp * Time.deltaTime, Space.Self);
+            }
+        }
+    }
+
+    // =========================================================================
+    // CLEAN SINGLE-LEADER ROTARY AUDIO CONTROLLER FOR F-4E EXTERNAL GUN PODS
+    // Eliminates vanilla Gun.ShotSound/LoopSounds high-FPS fireStart/fireEnd
+    // stuttering, multi-bullet single-tick transient overlap, Unit.SetSoundsMuted
+    // unmuting sibling pods, and multi-pod identical-clip comb-filtering!
+    // =========================================================================
+    public class F4GunPodAudioTag : MonoBehaviour
+    {
+        private static readonly FieldInfo GunSourcesField =
+            typeof(Gun).GetField("sources", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo GunFireIntervalField =
+            typeof(Gun).GetField("fireInterval", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo WeaponStationField =
+            typeof(Weapon).GetField("weaponStation", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo AttachedUnitField =
+            typeof(Weapon).GetField("attachedUnit", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        public float targetPitch = 1.0f;
+        public float baseVolume = 0.42f;
+        public AudioClip startClip;
+        public AudioClip sustainedClip;
+        public AudioClip endClip;
+
+        private Gun cachedGun;
+        private bool isFiringAudio;
+        private float burstStartTime;
+        private float lastShotTime = -10f;
+        private float lastStartOneShotTime = -10f;
+        private float lastEndOneShotTime = -10f;
+        private float currentPitch = 0.86f;
+        private float fadeGain;
+        private int activePodCount = 1;
+
+        public void Configure(float pitch, float vol, AudioClip start, AudioClip sustained, AudioClip end)
+        {
+            targetPitch = Mathf.Clamp(pitch, 0.55f, 1.85f);
+            baseVolume = Mathf.Clamp(vol, 0.15f, 0.65f);
+            startClip = start;
+            sustainedClip = sustained;
+            endClip = end;
+            currentPitch = targetPitch * 0.86f;
+        }
+
+        private void Awake()
+        {
+            cachedGun = GetComponent<Gun>();
+        }
+
+        private AudioSource[] GetSources()
+        {
+            if (cachedGun == null) cachedGun = GetComponent<Gun>();
+            if (cachedGun == null || GunSourcesField == null) return null;
+            return GunSourcesField.GetValue(cachedGun) as AudioSource[];
+        }
+
+        private float GetLeaderVolume(int podCount)
+        {
+            int c = Mathf.Max(1, podCount);
+            float scale = 1f + 0.08f * Mathf.Log(c);
+            return Mathf.Min(baseVolume * scale, 0.55f);
+        }
+
+        public static void HandlePodShot(Gun firingGun)
+        {
+            if (firingGun == null) return;
+            var firingTag = firingGun.GetComponent<F4GunPodAudioTag>();
+            if (firingTag == null) return;
+
+            var unit = AttachedUnitField != null ? AttachedUnitField.GetValue(firingGun) as Unit : null;
+            if (unit != null && unit.displayDetail < 1f) return;
+
+            // Dynamically select ONE active audio leader across all sibling pods in this WeaponStation.
+            // Secondary pods stay completely silent (never Play/PlayOneShot), eliminating comb-filtering,
+            // volume stacking, and Unit.SetSoundsMuted(false) re-enabling muted pods!
+            F4GunPodAudioTag leader = firingTag;
+            int activeCount = 1;
+
+            var ws = WeaponStationField != null ? WeaponStationField.GetValue(firingGun) as WeaponStation : null;
+            if (ws != null && ws.Weapons != null && ws.Weapons.Count > 1)
+            {
+                F4GunPodAudioTag firstAlive = null;
+                int aliveCount = 0;
+                for (int i = 0; i < ws.Weapons.Count; i++)
+                {
+                    if (ws.Weapons[i] is Gun sg && sg != null && sg.ammo > 0 && sg.IsAttached())
+                    {
+                        var st = sg.GetComponent<F4GunPodAudioTag>();
+                        if (st != null)
+                        {
+                            aliveCount++;
+                            if (firstAlive == null) firstAlive = st;
+                        }
+                    }
+                }
+                if (firstAlive != null)
+                {
+                    leader = firstAlive;
+                    activeCount = Mathf.Max(1, aliveCount);
+                }
+            }
+
+            leader.RecordLeaderShot(Time.timeSinceLevelLoad, activeCount);
+        }
+
+        private void RecordLeaderShot(float now, int podCount)
+        {
+            lastShotTime = now;
+            activePodCount = Mathf.Max(1, podCount);
+
+            var srcs = GetSources();
+            if (srcs == null || srcs.Length < 2 || srcs[0] == null || srcs[1] == null) return;
+
+            float leaderVol = GetLeaderVolume(activePodCount);
+
+            if (!isFiringAudio)
+            {
+                isFiringAudio = true;
+                burstStartTime = now;
+                fadeGain = 0f;
+                currentPitch = targetPitch * 0.86f;
+
+                if (startClip != null && (now - lastStartOneShotTime) >= 0.14f)
+                {
+                    lastStartOneShotTime = now;
+                    srcs[0].pitch = targetPitch;
+                    srcs[0].volume = leaderVol * 0.85f;
+                    srcs[0].PlayOneShot(startClip);
+                }
+
+                if (sustainedClip != null)
+                {
+                    if (srcs[1].clip != sustainedClip) srcs[1].clip = sustainedClip;
+                    srcs[1].loop = true;
+                    srcs[1].pitch = currentPitch;
+                    srcs[1].volume = 0f;
+                    if (!srcs[1].isPlaying)
+                    {
+                        srcs[1].Play();
+                        if (sustainedClip.length > 0.1f)
+                            srcs[1].time = UnityEngine.Random.Range(0f, sustainedClip.length * 0.80f);
+                    }
+                }
+            }
+        }
+
+        private void Update()
+        {
+            var srcs = GetSources();
+            if (srcs == null || srcs.Length < 2) return;
+
+            if (!isFiringAudio)
+            {
+                // Safety: ensure loop is never left running on non-leader or idle pods
+                if (srcs[1] != null && srcs[1].isPlaying)
+                    srcs[1].Stop();
+                return;
+            }
+
+            float now = Time.timeSinceLevelLoad;
+            float fireInterval = (cachedGun != null && GunFireIntervalField != null)
+                ? (float)GunFireIntervalField.GetValue(cachedGun)
+                : 0.02f;
+            // Generous FPS-independent hold window (>= 95ms, >= 2.8x fireInterval, >= 3.5x physics step)
+            // prevents mid-burst fireEnd/fireStart stuttering at high FPS (especially 2400 RPM GPU-5/A)!
+            float stopGrace = Mathf.Max(0.095f, fireInterval * 2.8f, Time.fixedDeltaTime * 3.5f);
+
+            bool shouldStop = (now - lastShotTime) > stopGrace ||
+                              cachedGun == null ||
+                              !cachedGun.IsAttached();
+
+            if (shouldStop)
+            {
+                StopBurstAudio(playEndTransient: true);
+                return;
+            }
+
+            float dt = Time.deltaTime;
+            currentPitch = Mathf.MoveTowards(currentPitch, targetPitch, 2.6f * dt);
+            fadeGain = Mathf.MoveTowards(fadeGain, 1f, dt / 0.028f);
+
+            float leaderVol = GetLeaderVolume(activePodCount);
+            if (srcs[1] != null)
+            {
+                srcs[1].pitch = currentPitch;
+                srcs[1].volume = leaderVol * fadeGain;
+            }
+        }
+
+        private void StopBurstAudio(bool playEndTransient)
+        {
+            float now = Time.timeSinceLevelLoad;
+            float burstDur = now - burstStartTime;
+            isFiringAudio = false;
+            fadeGain = 0f;
+
+            var srcs = GetSources();
+            if (srcs == null || srcs.Length < 2) return;
+
+            if (srcs[1] != null && srcs[1].isPlaying)
+                srcs[1].Stop();
+
+            if (playEndTransient && endClip != null && srcs[0] != null &&
+                burstDur >= 0.055f && (now - lastEndOneShotTime) >= 0.14f)
+            {
+                lastEndOneShotTime = now;
+                srcs[0].pitch = targetPitch;
+                srcs[0].volume = GetLeaderVolume(activePodCount) * 0.85f;
+                srcs[0].PlayOneShot(endClip);
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (isFiringAudio) StopBurstAudio(playEndTransient: false);
+        }
+
+        private void OnDestroy()
+        {
+            if (isFiringAudio) StopBurstAudio(playEndTransient: false);
+        }
+    }
+
+    [HarmonyPatch(typeof(Gun), "ShotSound")]
+    public static class Patch_Gun_F4PodShotSound
+    {
+        [HarmonyPrefix]
+        public static bool Prefix(Gun __instance)
+        {
+            if (__instance == null) return true;
+            if (__instance.GetComponent<F4GunPodAudioTag>() == null) return true;
+            F4GunPodAudioTag.HandlePodShot(__instance);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(Gun), "LoopSounds")]
+    public static class Patch_Gun_F4PodLoopSounds
+    {
+        [HarmonyPrefix]
+        public static bool Prefix(Gun __instance)
+        {
+            if (__instance == null) return true;
+            return __instance.GetComponent<F4GunPodAudioTag>() == null;
+        }
+    }
+
+    // =========================================================================
+    // EXACT HIGH-DRAG CCIP BALLISTIC INTEGRATOR FOR BLU-27/B NAPALM
+    // Vanilla HUDBombingState.CCIPTrajectory uses coarse 0.54s+ forward Euler
+    // steps, frozen release-altitude density, and ignores wind & transonic wave
+    // drag, causing high-drag BLU-27/B canisters to land well short of the pipper.
+    // This patch matches Missile.ServerFixedUpdate() + Missile.ApplyAero() 1:1.
+    // =========================================================================
+    [HarmonyPatch(typeof(HUDBombingState), "CCIPTrajectory")]
+    public static class Patch_HUDBombingState_NapalmCCIP
+    {
+        private static readonly FieldInfo WsField =
+            typeof(HUDBombingState).GetField("weaponStation", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo LastCheckField =
+            typeof(HUDBombingState).GetField("lastCCIPCheck", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo DragCoefField =
+            typeof(HUDBombingState).GetField("dragCoef", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo FinAreaField =
+            typeof(HUDBombingState).GetField("finArea", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo MassField =
+            typeof(HUDBombingState).GetField("mass", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo ImpactPointField =
+            typeof(HUDBombingState).GetField("ccipImpactPoint", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo PipperField =
+            typeof(HUDBombingState).GetField("ccipPipper", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo LineField =
+            typeof(HUDBombingState).GetField("ccipLine", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo FallTimeField =
+            typeof(HUDBombingState).GetField("ccipFallTime", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo SupersonicDragField =
+            typeof(Missile).GetField("supersonicDrag", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo LauncherEjectVelField =
+            typeof(MissileLauncher).GetField("ejectionVelocity", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        [HarmonyPrefix]
+        public static bool Prefix(HUDBombingState __instance, Aircraft aircraft)
+        {
+            if (__instance == null || aircraft == null) return true;
+            var ws = WsField != null ? WsField.GetValue(__instance) as WeaponStation : null;
+            if (ws == null || !F4Loader.IsNapalmWeaponInfo(ws.WeaponInfo)) return true;
+
+            float now = Time.timeSinceLevelLoad;
+            float lastCheck = LastCheckField != null ? (float)LastCheckField.GetValue(__instance) : -10f;
+            if (now - lastCheck < 0.033f) return false;
+            LastCheckField?.SetValue(__instance, now);
+
+            float dragCoef = DragCoefField != null ? (float)DragCoefField.GetValue(__instance) : 0.70f;
+            float finArea  = FinAreaField  != null ? (float)FinAreaField.GetValue(__instance)  : 0.48f;
+            float mass     = MassField     != null ? Mathf.Max(10f, (float)MassField.GetValue(__instance)) : 250f;
+            float supersonicDrag = 0.28f;
+            try
+            {
+                var misPrefab = ws.WeaponInfo.weaponPrefab != null ? ws.WeaponInfo.weaponPrefab.GetComponent<Missile>() : null;
+                if (misPrefab != null && SupersonicDragField != null)
+                    supersonicDrag = (float)SupersonicDragField.GetValue(misPrefab);
+            }
+            catch { }
+
+            // Release position & velocity matching MountedMissile / MissileLauncher launch state
+            GlobalPosition pos = aircraft.GlobalPosition() - aircraft.transform.up * 1.15f;
+            Vector3 vel = aircraft.rb != null ? aircraft.rb.linearVelocity : aircraft.transform.forward * 150f;
+            if (ws.Weapons != null && LauncherEjectVelField != null)
+            {
+                for (int i = 0; i < ws.Weapons.Count; i++)
+                {
+                    if (ws.Weapons[i] is MissileLauncher ml && ml != null && ml.IsAttached() && ml.GetAmmoTotal() > 0)
+                    {
+                        Vector3 ej = (Vector3)LauncherEjectVelField.GetValue(ml);
+                        if (ej.sqrMagnitude > 0.001f)
+                            vel += aircraft.transform.TransformVector(ej);
+                        break;
+                    }
+                }
+            }
+
+            var densityCurve = GameAssets.i != null ? GameAssets.i.airDensityAltitude : null;
+            var levelInfo = NetworkSceneSingleton<LevelInfo>.i;
+            int rayMask = ~(int)PhysicsLayers.ExclusionZonesMask;
+            float halfDragOverMass = 0.5f * dragCoef * finArea / mass;
+
+            const float subDt = 0.04f;
+            const int maxSteps = 500; // up to 20s flight time
+            GlobalPosition prevCheckPos = pos;
+            float prevCheckTime = 0f;
+            float simTime = 0f;
+            bool foundHit = false;
+            GlobalPosition hitPos = pos;
+            float hitTime = 0f;
+
+            for (int step = 1; step <= maxSteps; step++)
+            {
+                float altM = Mathf.Max(0f, pos.y);
+                float airDensity = densityCurve != null ? densityCurve.Evaluate(altM * 0.001f) : LevelInfo.GetAirDensity(altM);
+                Vector3 wind = levelInfo != null ? levelInfo.GetWind(pos) : Vector3.zero;
+                Vector3 airVel = vel - wind;
+                float airSpdSq = airVel.sqrMagnitude;
+
+                Vector3 dragAccel = Vector3.zero;
+                if (airSpdSq > 1e-4f)
+                {
+                    float dragMag = halfDragOverMass * airDensity * airSpdSq;
+                    if (supersonicDrag > 0f)
+                    {
+                        float speed = vel.magnitude;
+                        float sos = LevelInfo.GetSpeedOfSound(altM);
+                        const float band = 0.1f;
+                        if (speed > (1f + band) * sos)
+                        {
+                            dragMag *= (1f + supersonicDrag);
+                        }
+                        else if (speed > (1f - band) * sos)
+                        {
+                            float transPeak = supersonicDrag + 0.15f;
+                            float dist = Mathf.Min(Mathf.Abs(sos - speed) / sos, band);
+                            float u = (band - dist) / band;
+                            dragMag *= (1f + u * u * u * transPeak);
+                        }
+                    }
+                    dragAccel = (-airVel / Mathf.Sqrt(airSpdSq)) * dragMag;
+                }
+
+                // Semi-implicit Euler matching Unity Rigidbody + Missile.ApplyAero()
+                vel += (Vector3.down * 9.81f + dragAccel) * subDt;
+                pos += vel * subDt;
+                simTime += subDt;
+
+                bool hitWater = pos.y <= 0f;
+                bool doRay = hitWater || (step % 4 == 0 && simTime >= 0.20f);
+                if (!doRay) continue;
+
+                Vector3 p0Local = prevCheckPos.ToLocalPosition();
+                Vector3 p1Local = pos.ToLocalPosition();
+                if (Physics.Linecast(p0Local, p1Local, out RaycastHit hit, rayMask, QueryTriggerInteraction.Ignore))
+                {
+                    bool hitSelf = hit.collider != null && hit.collider.GetComponentInParent<Aircraft>() == aircraft;
+                    if (!hitSelf)
+                    {
+                        float segLen = Vector3.Distance(p0Local, p1Local);
+                        float frac = segLen > 1e-3f ? Mathf.Clamp01(hit.distance / segLen) : 1f;
+                        hitPos = hit.point.ToGlobalPosition();
+                        hitTime = Mathf.Lerp(prevCheckTime, simTime, frac);
+                        foundHit = true;
+                        break;
+                    }
+                }
+
+                if (hitWater)
+                {
+                    float dy = prevCheckPos.y - pos.y;
+                    float frac = dy > 1e-3f ? Mathf.Clamp01(prevCheckPos.y / dy) : 1f;
+                    hitPos = prevCheckPos + (pos - prevCheckPos) * frac;
+                    hitPos.y = 0f;
+                    hitTime = Mathf.Lerp(prevCheckTime, simTime, frac);
+                    foundHit = true;
+                    break;
+                }
+
+                prevCheckPos = pos;
+                prevCheckTime = simTime;
+            }
+
+            if (foundHit)
+            {
+                ImpactPointField?.SetValue(__instance, hitPos);
+            }
+
+            var pipper = PipperField != null ? PipperField.GetValue(__instance) as UnityEngine.UI.Image : null;
+            var line   = LineField   != null ? LineField.GetValue(__instance)   as UnityEngine.UI.Image : null;
+            var tofTxt = FallTimeField != null ? FallTimeField.GetValue(__instance) as TMPro.TextMeshProUGUI : null;
+            if (pipper != null) pipper.enabled = foundHit;
+            if (line   != null) line.enabled   = foundHit;
+            if (tofTxt != null)
+            {
+                tofTxt.enabled = foundHit;
+                if (foundHit) tofTxt.text = $"ToF {hitTime:F1}";
+            }
+
+            return false;
+        }
+    }
+
+    // Remove vanilla UpdatePipperPosition's hardcoded "+ aircraft.rb.velocity * 0.3f" dive-skewing lead offset
+    // for BLU-27/B Napalm (since our 30 Hz high-drag CCIP updates with near-zero lag and smooths cleanly).
+    [HarmonyPatch(typeof(HUDBombingState), "UpdatePipperPosition")]
+    public static class Patch_HUDBombingState_NapalmPipperLead
+    {
+        private static readonly FieldInfo WsField =
+            typeof(HUDBombingState).GetField("weaponStation", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo ImpactPointField =
+            typeof(HUDBombingState).GetField("ccipImpactPoint", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo SmoothedField =
+            typeof(HUDBombingState).GetField("ccipImpactPointSmoothed", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        public struct NapalmPipperState
+        {
+            public bool active;
+            public GlobalPosition savedImpact;
+        }
+
+        [HarmonyPrefix]
+        public static void Prefix(HUDBombingState __instance, Aircraft aircraft, out NapalmPipperState __state)
+        {
+            __state = default;
+            if (__instance == null || aircraft == null || aircraft.rb == null) return;
+            var ws = WsField != null ? WsField.GetValue(__instance) as WeaponStation : null;
+            if (ws == null || !F4Loader.IsNapalmWeaponInfo(ws.WeaponInfo)) return;
+
+            if (ImpactPointField == null || SmoothedField == null) return;
+            GlobalPosition exactImpact = (GlobalPosition)ImpactPointField.GetValue(__instance);
+            __state.savedImpact = exactImpact;
+            __state.active = true;
+
+            // Cancel vanilla's "+ aircraft.rb.velocity * 0.3f" lead bias (which pushes pipper underground in dives!)
+            // and apply crisp, lag-free smoothing directly toward the exact ground impact point.
+            Vector3 curSmoothed = (Vector3)SmoothedField.GetValue(__instance);
+            Vector3 targetVec = exactImpact.AsVector3();
+            float lerpT = (curSmoothed - targetVec).sqrMagnitude > 250000f ? 1f : Mathf.Clamp01(18f * Time.deltaTime);
+            SmoothedField.SetValue(__instance, Vector3.Lerp(curSmoothed, targetVec, lerpT));
+
+            GlobalPosition compensated = exactImpact - aircraft.rb.linearVelocity * 0.3f;
+            ImpactPointField.SetValue(__instance, compensated);
+        }
+
+        [HarmonyPostfix]
+        public static void Postfix(HUDBombingState __instance, NapalmPipperState __state)
+        {
+            if (__state.active && __instance != null && ImpactPointField != null)
+            {
+                ImpactPointField.SetValue(__instance, __state.savedImpact);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(HUDBoresightState), "SetHUDWeaponState")]
+    public static class Patch_HUDBoresightState_NormalizeMultiGunDir
+    {
+        private static readonly FieldInfo GunDirRelField =
+            typeof(HUDBoresightState).GetField("gunDirectionRelative", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        [HarmonyPostfix]
+        public static void Postfix(HUDBoresightState __instance)
+        {
+            if (__instance == null || GunDirRelField == null) return;
+            try
+            {
+                Vector3 dir = (Vector3)GunDirRelField.GetValue(__instance);
+                if (dir.sqrMagnitude > 0.0001f)
+                {
+                    GunDirRelField.SetValue(__instance, dir.normalized);
+                }
+            }
+            catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(Missile), "UserCode_RpcDetonate_897349600")]
+    public static class Patch_Missile_NapalmDetonate
+    {
+        [HarmonyPostfix]
+        public static void Postfix(Missile __instance, bool armed)
+        {
+            if (__instance == null) return;
+            var napalm = __instance.GetComponent<F4NapalmBombBehavior>();
+            if (napalm == null || napalm.infernoSpawned) return;
+            if (__instance.timeSinceSpawn < 0.18f && !armed) return;
+            napalm.infernoSpawned = true;
+
+            try
+            {
+                Vector3 impactPos = __instance.transform.position;
+                Vector3 fwdVel = napalm.lastVelocity;
+                if (fwdVel.sqrMagnitude < 4f) fwdVel = __instance.transform.forward * 140f;
+
+                PersistentID ownerId = PersistentID.None;
+                if (__instance.owner != null)
+                {
+                    ownerId = __instance.owner.persistentID;
+                }
+                else
+                {
+                    try { ownerId = Traverse.Create(__instance).Field("ownerID").GetValue<PersistentID>(); } catch { }
+                }
+
+                bool applyServerDamage = __instance.IsServer;
+                F4NapalmInfernoZone.Spawn(impactPos, fwdVel, ownerId, applyServerDamage);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[BLU-27/B] Napalm inferno spawn warning: " + ex.Message);
+            }
+        }
+    }
+
+    public class F4NapalmInfernoZone : MonoBehaviour
+    {
+        private const int MaxActiveZones = 20;
+        private const int MaxActiveLights = 6;
+        private const int OvalFireballCount = 9;
+        private const int OvalGroundFireCount = 7;
+        private const float TotalBurnDuration = 55.0f;
+
+        private static readonly List<F4NapalmInfernoZone> ActiveZones = new List<F4NapalmInfernoZone>();
+        private static readonly Collider[] OverlapBuf = new Collider[128];
+        private static readonly RaycastHit[] GroundRayBuf = new RaycastHit[8];
+        private static readonly HashSet<IDamageable> DamagedThisTick = new HashSet<IDamageable>();
+
+        // Native Nuclear Option AAA jet-fuel fireball, persistent fuel fire, and soft scorch decal material!
+        private static GameObject NativeFuelFireballPrefab;
+        private static GameObject NativeFuelFirePrefab;
+        private static Material NativeScorchDecalMaterial;
+        private static AudioClip CachedSplashWhooshClip;
+        private static AudioClip CachedFireRoarLoopClip;
+
+        private static readonly FieldInfo FuelTankFireballField =
+            typeof(FuelTank).GetField("fireball", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo FuelTankFireEffectField =
+            typeof(FuelTank).GetField("fireEffect", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo DpFireDamageField =
+            typeof(DamageParticles).GetField("fireDamage", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo DpFireLifetimeField =
+            typeof(DamageParticles).GetField("fireLifetime", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo DpFireLightField =
+            typeof(DamageParticles).GetField("fireLight", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo DecalSpawnerMatField =
+            typeof(DecalSpawner).GetField("decalMaterial", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private Vector3[] fireballLocalPos;
+        private float[] fireballScales;
+        private float[] fireballDelays;
+        private bool[] fireballSpawned;
+
+        private Vector3[] groundFireLocalPos;
+        private float[] groundFireScales;
+        private float[] groundFireDelays;
+        private bool[] groundFireSpawned;
+        private readonly List<GameObject> spawnedNativeVfx = new List<GameObject>();
+        private readonly List<ParticleSystem> groundFireLoopSystems = new List<ParticleSystem>();
+        private readonly List<float> groundFireBaseRates = new List<float>();
+
+        private Vector3 horizForward;
+        private float impactSpeedScale;
+        private PersistentID ownerID;
+        private bool applyServerDamage;
+        private bool allowLightOnZone;
+        private Light infernoLight;
+        private AudioSource roarAudio;
+        private float age;
+        private float nextDamageTick;
+        private float baseLightIntensity;
+        private bool initialFlashDone;
+        private bool acceleratedFade;
+
+        private static bool IsDisallowedVfxName(string nm)
+        {
+            if (string.IsNullOrEmpty(nm)) return false;
+            return nm.IndexOf("ufo", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("alien", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("plasma", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("purple", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("blue", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("green", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("saucer", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("nuke", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   nm.IndexOf("nuclear", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static void HarvestNativeScorchMaterial(GameObject bombTerrainFx)
+        {
+            if (NativeScorchDecalMaterial != null || bombTerrainFx == null) return;
+            try
+            {
+                var spawner = bombTerrainFx.GetComponentInChildren<DecalSpawner>(true);
+                if (spawner != null && DecalSpawnerMatField != null)
+                {
+                    NativeScorchDecalMaterial = DecalSpawnerMatField.GetValue(spawner) as Material;
+                }
+            }
+            catch { }
+        }
+
+        public static void HarvestNativeFuelVfx(Encyclopedia enc)
+        {
+            if (NativeFuelFireballPrefab != null && NativeFuelFirePrefab != null) return;
+
+            try
+            {
+                // Strictly pick REAL conventional jet aircraft fuel fireballs (NEVER the secret Easter-egg alien UFO purple plasma!)
+                if (enc != null && enc.aircraft != null)
+                {
+                    int ScoreAircraft(AircraftDefinition a)
+                    {
+                        string tag = (a.jsonKey ?? "") + " " + (a.name ?? "") + " " + (a.unitName ?? "");
+                        if (IsDisallowedVfxName(tag)) return -10000;
+                        if (tag.IndexOf("FastBomber1", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Darkreach", StringComparison.OrdinalIgnoreCase) >= 0) return 5000;
+                        if (tag.IndexOf("Multirole1", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Revoker", StringComparison.OrdinalIgnoreCase) >= 0) return 4500;
+                        if (tag.IndexOf("Fighter1", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Ifrit", StringComparison.OrdinalIgnoreCase) >= 0) return 4200;
+                        if (tag.IndexOf("CAS1", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Brawler", StringComparison.OrdinalIgnoreCase) >= 0) return 4000;
+                        if (tag.IndexOf("Attack1", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Compass", StringComparison.OrdinalIgnoreCase) >= 0) return 3800;
+                        if (tag.IndexOf("EW1", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Medusa", StringComparison.OrdinalIgnoreCase) >= 0) return 3600;
+                        if (tag.IndexOf("COIN", StringComparison.OrdinalIgnoreCase) >= 0 || tag.IndexOf("Cricket", StringComparison.OrdinalIgnoreCase) >= 0) return 3400;
+                        return Mathf.RoundToInt(Mathf.Min(a.mass, 30000f) * 0.05f);
+                    }
+
+                    var ordered = enc.aircraft
+                        .Where(a => a != null && a.unitPrefab != null && (F4Loader.F4Definition == null || a != F4Loader.F4Definition))
+                        .OrderByDescending(ScoreAircraft)
+                        .ToList();
+
+                    for (int i = 0; i < ordered.Count; i++)
+                    {
+                        if (ScoreAircraft(ordered[i]) < 0) continue;
+                        var tanks = ordered[i].unitPrefab.GetComponentsInChildren<FuelTank>(true);
+                        for (int t = 0; t < tanks.Length; t++)
+                        {
+                            var ft = tanks[t];
+                            if (ft == null) continue;
+                            if (NativeFuelFireballPrefab == null && FuelTankFireballField != null)
+                            {
+                                var cand = FuelTankFireballField.GetValue(ft) as GameObject;
+                                if (cand != null && !IsDisallowedVfxName(cand.name))
+                                    NativeFuelFireballPrefab = cand;
+                            }
+                            if (NativeFuelFirePrefab == null && FuelTankFireEffectField != null)
+                            {
+                                var cand = FuelTankFireEffectField.GetValue(ft) as GameObject;
+                                if (cand != null && !IsDisallowedVfxName(cand.name))
+                                    NativeFuelFirePrefab = cand;
+                            }
+                            if (NativeFuelFireballPrefab != null && NativeFuelFirePrefab != null) break;
+                        }
+                        if (NativeFuelFireballPrefab != null && NativeFuelFirePrefab != null) break;
+                    }
+                }
+
+                if (NativeFuelFireballPrefab == null || NativeFuelFirePrefab == null)
+                {
+                    foreach (var ft in Resources.FindObjectsOfTypeAll<FuelTank>())
+                    {
+                        if (ft == null) continue;
+                        if (NativeFuelFireballPrefab == null && FuelTankFireballField != null)
+                        {
+                            var cand = FuelTankFireballField.GetValue(ft) as GameObject;
+                            if (cand != null && !IsDisallowedVfxName(cand.name))
+                                NativeFuelFireballPrefab = cand;
+                        }
+                        if (NativeFuelFirePrefab == null && FuelTankFireEffectField != null)
+                        {
+                            var cand = FuelTankFireEffectField.GetValue(ft) as GameObject;
+                            if (cand != null && !IsDisallowedVfxName(cand.name))
+                                NativeFuelFirePrefab = cand;
+                        }
+                        if (NativeFuelFireballPrefab != null && NativeFuelFirePrefab != null) break;
+                    }
+                }
+
+                Plugin.Log.LogInfo($"[BLU-27/B] Harvested native fuel VFX: fireball='{NativeFuelFireballPrefab?.name ?? "null"}', fireEffect='{NativeFuelFirePrefab?.name ?? "null"}', scorchMat='{NativeScorchDecalMaterial?.name ?? "null"}'.");
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[BLU-27/B] Native fuel VFX harvest warning: " + ex.Message);
+            }
+        }
+
+        public static void Spawn(Vector3 impactWorldPos, Vector3 impactVelocity, PersistentID ownerId, bool isServer)
+        {
+            if (NativeFuelFireballPrefab == null || NativeFuelFirePrefab == null)
+                HarvestNativeFuelVfx(null);
+            EnsureSharedAudio();
+
+            for (int i = ActiveZones.Count - 1; i >= 0; i--)
+                if (ActiveZones[i] == null) ActiveZones.RemoveAt(i);
+            while (ActiveZones.Count >= MaxActiveZones)
+            {
+                var oldest = ActiveZones[0];
+                ActiveZones.RemoveAt(0);
+                if (oldest != null) oldest.acceleratedFade = true;
+            }
+
+            Vector3 horizDir = Vector3.ProjectOnPlane(impactVelocity, Vector3.up);
+            if (horizDir.sqrMagnitude < 1f) horizDir = UnityEngine.Random.onUnitSphere;
+            horizDir.y = 0f;
+            horizDir.Normalize();
+
+            float speedScale = Mathf.Clamp(impactVelocity.magnitude / 145f, 0.88f, 1.35f);
+            Vector3 impactSnapped = SnapToGroundOrWater(impactWorldPos);
+
+            var go = new GameObject("F4E_Napalm_InfernoZone");
+            Transform datumParent = Datum.origin;
+            if (datumParent != null) go.transform.SetParent(datumParent, false);
+            go.transform.position = impactSnapped;
+            go.transform.rotation = Quaternion.LookRotation(horizDir, Vector3.up);
+
+            var zone = go.AddComponent<F4NapalmInfernoZone>();
+            zone.Initialize(horizDir, speedScale, ownerId, isServer);
+            ActiveZones.Add(zone);
+        }
+
+        private static Vector3 SnapToGroundOrWater(Vector3 worldPos)
+        {
+            float seaY = Datum.LocalSeaY;
+            Vector3 origin = new Vector3(worldPos.x, Mathf.Max(worldPos.y, seaY) + 28f, worldPos.z);
+            int hits = Physics.RaycastNonAlloc(origin, Vector3.down, GroundRayBuf, 120f, ~0, QueryTriggerInteraction.Ignore);
+            float bestY = float.NegativeInfinity;
+            for (int i = 0; i < hits; i++)
+            {
+                var col = GroundRayBuf[i].collider;
+                if (col == null) continue;
+                if (col.GetComponentInParent<Aircraft>() != null || col.GetComponentInParent<Missile>() != null) continue;
+                float hy = GroundRayBuf[i].point.y;
+                if (hy > bestY && hy <= worldPos.y + 20f)
+                    bestY = hy;
+            }
+
+            float finalY = float.IsNegativeInfinity(bestY) ? Mathf.Max(worldPos.y, seaY + 0.35f) : Mathf.Max(bestY + 0.20f, seaY + 0.35f);
+            return new Vector3(worldPos.x, finalY, worldPos.z);
+        }
+
+        private void Initialize(Vector3 horizDir, float speedScale, PersistentID owner, bool isServer)
+        {
+            horizForward = horizDir;
+            impactSpeedScale = speedScale;
+            ownerID = owner;
+            applyServerDamage = isServer;
+            age = 0f;
+            nextDamageTick = 0.16f;
+
+            // 1. Sculpt 9 overlapping native orange jet-fuel fireballs into a WIDE, LONG HORIZONTAL OVAL (~86m long x 32m wide)!
+            // Tapered tail -> broad splashing center belly -> tapered rolling splash nose along the drop heading!
+            float[] fbZ = { -6.0f, 4.5f, 15.0f, 26.5f, 37.5f, 48.0f, 58.5f, 68.5f, 78.0f };
+            float[] fbX = {  0.0f, -6.8f, 8.2f, -11.5f, 11.2f, -10.4f, 8.0f, -5.2f, 0.0f };
+            fireballScales = new[] { 0.92f, 1.24f, 1.46f, 1.58f, 1.56f, 1.46f, 1.32f, 1.12f, 0.88f };
+            fireballLocalPos = new Vector3[OvalFireballCount];
+            fireballDelays = new float[OvalFireballCount];
+            fireballSpawned = new bool[OvalFireballCount];
+
+            for (int i = 0; i < OvalFireballCount; i++)
+            {
+                Vector3 sampleW = transform.TransformPoint(new Vector3(fbX[i], 0f, fbZ[i] * speedScale));
+                Vector3 snappedW = SnapToGroundOrWater(sampleW);
+                fireballLocalPos[i] = transform.InverseTransformPoint(snappedW);
+                fireballDelays[i] = i * 0.040f; // Rapid 0.32s forward & outward rolling splash wave!
+            }
+
+            // 2. Sculpt 7 wide-spread native FuelTank.fireEffect persistent liquid fires + black smoke across the carpet!
+            float[] gfZ = { 0.0f, 13.0f, 25.5f, 36.5f, 48.5f, 60.0f, 72.0f };
+            float[] gfX = { 0.0f, -8.5f,  8.5f, -10.5f, 10.0f, -6.5f,  0.0f };
+            groundFireScales = new[] { 1.05f, 1.36f, 1.48f, 1.52f, 1.44f, 1.30f, 1.02f };
+            groundFireLocalPos = new Vector3[OvalGroundFireCount];
+            groundFireDelays = new float[OvalGroundFireCount];
+            groundFireSpawned = new bool[OvalGroundFireCount];
+
+            for (int i = 0; i < OvalGroundFireCount; i++)
+            {
+                Vector3 sampleW = transform.TransformPoint(new Vector3(gfX[i], 0f, gfZ[i] * speedScale));
+                Vector3 snappedW = SnapToGroundOrWater(sampleW);
+                groundFireLocalPos[i] = transform.InverseTransformPoint(snappedW);
+                groundFireDelays[i] = 0.07f + i * 0.048f;
+            }
+
+            // 3. Project ONE properly downward-oriented URP DecalProjector wide oval scorch mark using the real bomb scorch material!
+            // (DecalProjector projects along local +Z, so LookRotation(Vector3.down, horizDir) projects straight down into terrain!)
+            GameObject scorchPrefab = GameAssets.i != null ? GameAssets.i.scorchMarkDecal : null;
+            if (scorchPrefab != null && NativeScorchDecalMaterial != null && transform.position.y > Datum.LocalSeaY + 0.8f)
+            {
+                Vector3 midWorld = transform.TransformPoint(groundFireLocalPos[3]);
+                if (midWorld.y > Datum.LocalSeaY + 0.8f)
+                {
+                    var decal = Instantiate(scorchPrefab, midWorld, Quaternion.LookRotation(Vector3.down, horizDir), transform);
+                    decal.transform.localScale = Vector3.one;
+                    Component dp = decal.GetComponent("DecalProjector");
+                    if (dp != null)
+                    {
+                        var tDp = Traverse.Create(dp);
+                        tDp.Property("size").SetValue(new Vector3(38f, 92f * speedScale, 16f));
+                        tDp.Property("material").SetValue(NativeScorchDecalMaterial);
+                    }
+                    else
+                    {
+                        Destroy(decal);
+                    }
+                }
+            }
+
+            // 4. Cap active dynamic lights across simultaneous napalm zones for smooth 60+ FPS
+            int activeLightCount = 0;
+            for (int i = 0; i < ActiveZones.Count; i++)
+                if (ActiveZones[i] != null && ActiveZones[i].infernoLight != null && ActiveZones[i].infernoLight.enabled)
+                    activeLightCount++;
+            allowLightOnZone = activeLightCount < MaxActiveLights;
+
+            if (allowLightOnZone)
+            {
+                var lightGo = new GameObject("F4E_Napalm_Light");
+                lightGo.transform.SetParent(transform, false);
+                lightGo.transform.localPosition = groundFireLocalPos[3] + new Vector3(0f, 10.0f, 0f);
+                infernoLight = lightGo.AddComponent<Light>();
+                infernoLight.type = LightType.Point;
+                infernoLight.color = new Color(1.0f, 0.46f, 0.08f, 1f);
+                infernoLight.range = 160f;
+                baseLightIntensity = 20.0f;
+                infernoLight.intensity = baseLightIntensity;
+                infernoLight.shadows = LightShadows.None;
+            }
+
+            // 5. Synthesized deep fuel-air WHOOSH-BOOM + spatial crackling liquid-fire roar
+            var audioGo = new GameObject("F4E_Napalm_Audio");
+            audioGo.transform.SetParent(transform, false);
+            audioGo.transform.localPosition = groundFireLocalPos[1] + new Vector3(0f, 3.0f, 0f);
+            if (CachedSplashWhooshClip != null)
+            {
+                var burstSrc = audioGo.AddComponent<AudioSource>();
+                burstSrc.spatialBlend = 1.0f;
+                burstSrc.minDistance = 45f;
+                burstSrc.maxDistance = 1500f;
+                burstSrc.rolloffMode = AudioRolloffMode.Logarithmic;
+                burstSrc.pitch = UnityEngine.Random.Range(0.86f, 1.08f);
+                burstSrc.volume = 0.90f;
+                burstSrc.PlayOneShot(CachedSplashWhooshClip, 1.0f);
+            }
+            if (CachedFireRoarLoopClip != null)
+            {
+                roarAudio = audioGo.AddComponent<AudioSource>();
+                roarAudio.clip = CachedFireRoarLoopClip;
+                roarAudio.loop = true;
+                roarAudio.spatialBlend = 1.0f;
+                roarAudio.minDistance = 26f;
+                roarAudio.maxDistance = 540f;
+                roarAudio.rolloffMode = AudioRolloffMode.Logarithmic;
+                roarAudio.pitch = UnityEngine.Random.Range(0.92f, 1.08f);
+                roarAudio.volume = 0.72f;
+                roarAudio.Play();
+            }
+
+            // Ignite lead fireball immediately at impact!
+            SpawnFireballNode(0);
+        }
+
+        private void SpawnFireballNode(int idx)
+        {
+            if (idx < 0 || idx >= OvalFireballCount || fireballSpawned[idx]) return;
+            fireballSpawned[idx] = true;
+            if (NativeFuelFireballPrefab == null) return;
+
+            Vector3 worldPos = transform.TransformPoint(fireballLocalPos[idx]);
+            GameObject fb = Instantiate(NativeFuelFireballPrefab, worldPos, Quaternion.identity, transform);
+            spawnedNativeVfx.Add(fb);
+
+            float sc = fireballScales[idx];
+            fb.transform.localScale = Vector3.one * sc;
+
+            // Configure DamageParticles (prevent duplicate uncredited damage & duplicate point lights)
+            foreach (var dp in fb.GetComponentsInChildren<DamageParticles>(true))
+            {
+                if (dp == null) continue;
+                DpFireDamageField?.SetValue(dp, 0f);
+                DpFireLifetimeField?.SetValue(dp, 6.0f);
+                if (DpFireLightField?.GetValue(dp) is Light dl && dl != null)
+                    dl.enabled = false;
+            }
+            // Prevent 7 stacked explosion audio clips from clipping — let only the center fireball's native audio play alongside our whoosh!
+            foreach (var au in fb.GetComponentsInChildren<AudioSource>(true))
+            {
+                if (au == null) continue;
+                if (idx != 2) { au.Stop(); au.enabled = false; }
+                else { au.volume = Mathf.Min(au.volume, 0.70f); }
+            }
+            foreach (var lt in fb.GetComponentsInChildren<Light>(true))
+            {
+                if (lt != null) lt.enabled = false;
+            }
+
+            // Sculpt each native fireball's particle systems into a low-hugging, forward & outward-fanning horizontal oval splash!
+            float fwdPush = Mathf.Lerp(26.0f, 13.0f, idx / (float)(OvalFireballCount - 1)) * impactSpeedScale;
+            Vector3 horizRight = Vector3.Cross(Vector3.up, horizForward).normalized;
+            float sideSign = Mathf.Sign(fireballLocalPos[idx].x);
+            float sidePush = Mathf.Abs(fireballLocalPos[idx].x) > 0.5f ? sideSign * Mathf.Lerp(6.5f, 11.5f, sc / 1.58f) : 0f;
+            Vector3 pushA = horizForward * (fwdPush * 0.52f) + horizRight * (sidePush * 0.45f);
+            Vector3 pushB = horizForward * fwdPush + horizRight * sidePush;
+            foreach (var ps in fb.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                if (ps == null) continue;
+                var main = ps.main;
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                main.startSizeMultiplier *= Mathf.Lerp(0.95f, 1.25f, sc / 1.58f);
+
+                // Carry the liquid fireball forward and outward along the bomb's drop heading so it fans into a broad blazing carpet!
+                var vel = ps.velocityOverLifetime;
+                if (!vel.enabled)
+                {
+                    vel.enabled = true;
+                    vel.space = ParticleSystemSimulationSpace.World;
+                    vel.x = new ParticleSystem.MinMaxCurve(Mathf.Min(pushA.x, pushB.x), Mathf.Max(pushA.x, pushB.x));
+                    vel.y = new ParticleSystem.MinMaxCurve(0.0f, 0.9f);
+                    vel.z = new ParticleSystem.MinMaxCurve(Mathf.Min(pushA.z, pushB.z), Mathf.Max(pushA.z, pushB.z));
+                }
+                var lim = ps.limitVelocityOverLifetime;
+                if (!lim.enabled)
+                {
+                    lim.enabled = true;
+                    lim.limit = 7.5f;
+                    lim.dampen = 0.12f;
+                }
+            }
+        }
+
+        private void SpawnGroundFireNode(int idx)
+        {
+            if (idx < 0 || idx >= OvalGroundFireCount || groundFireSpawned[idx]) return;
+            groundFireSpawned[idx] = true;
+            if (NativeFuelFirePrefab == null) return;
+
+            Vector3 worldPos = transform.TransformPoint(groundFireLocalPos[idx]);
+            GameObject gf = Instantiate(NativeFuelFirePrefab, worldPos, Quaternion.identity, transform);
+            spawnedNativeVfx.Add(gf);
+
+            float sc = groundFireScales[idx];
+            gf.transform.localScale = Vector3.one * sc;
+
+            // Strip DamageParticles from persistent ground fire nodes so stock DamageParticles.SlowUpdate()
+            // cannot prematurely fade out or Destroy() fire_med after its short default vehicle-fire duration!
+            foreach (var dp in gf.GetComponentsInChildren<DamageParticles>(true))
+            {
+                if (dp == null) continue;
+                DpFireDamageField?.SetValue(dp, 0f);
+                if (DpFireLightField?.GetValue(dp) is Light dl && dl != null)
+                    dl.enabled = false;
+                Destroy(dp);
+            }
+            foreach (var au in gf.GetComponentsInChildren<AudioSource>(true))
+            {
+                if (au != null) { au.Stop(); au.enabled = false; }
+            }
+            foreach (var lt in gf.GetComponentsInChildren<Light>(true))
+            {
+                if (lt != null) lt.enabled = false;
+            }
+            foreach (var ps in gf.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                if (ps == null) continue;
+                var main = ps.main;
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                main.startSizeMultiplier *= Mathf.Lerp(0.95f, 1.35f, sc / 1.52f);
+
+                var em = ps.emission;
+                bool isContinuous = em.enabled && em.rateOverTime.constantMax > 0.01f;
+                if (isContinuous)
+                {
+                    ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    main.loop = true;
+                    ps.Play(false);
+                    groundFireLoopSystems.Add(ps);
+                    groundFireBaseRates.Add(em.rateOverTimeMultiplier);
+                }
+            }
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            age += acceleratedFade ? (dt * 4.5f) : dt;
+
+            for (int i = 0; i < OvalFireballCount; i++)
+                if (!fireballSpawned[i] && age >= fireballDelays[i])
+                    SpawnFireballNode(i);
+
+            for (int i = 0; i < OvalGroundFireCount; i++)
+                if (!groundFireSpawned[i] && age >= groundFireDelays[i])
+                    SpawnGroundFireNode(i);
+
+            // 45s full roaring napalm carpet followed by a smooth 10s die-down taper
+            float burnRemain01 = Mathf.Clamp01((TotalBurnDuration - age) / 10.0f);
+
+            // Smoothly taper persistent flame & black-smoke emission rates during the final 10 seconds
+            if (burnRemain01 < 0.999f)
+            {
+                for (int i = 0; i < groundFireLoopSystems.Count; i++)
+                {
+                    var ps = groundFireLoopSystems[i];
+                    if (ps == null) continue;
+                    var em = ps.emission;
+                    em.rateOverTimeMultiplier = groundFireBaseRates[i] * burnRemain01;
+                }
+            }
+
+            // Gracefully stop persistent ground fire particle emission in the final seconds
+            if (age > TotalBurnDuration - 2.0f)
+            {
+                for (int i = 0; i < spawnedNativeVfx.Count; i++)
+                {
+                    var vfx = spawnedNativeVfx[i];
+                    if (vfx == null) continue;
+                    foreach (var ps in vfx.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        if (ps != null && ps.isEmitting)
+                            ps.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+                    }
+                }
+            }
+
+            if (infernoLight != null)
+            {
+                float initialFlare = age < 2.2f ? Mathf.Lerp(2.2f, 1.0f, age / 2.2f) : 1.0f;
+                float flicker = 0.78f + 0.22f * Mathf.Sin(age * 21.7f) * Mathf.Cos(age * 13.3f);
+                infernoLight.intensity = baseLightIntensity * initialFlare * flicker * burnRemain01;
+                if (infernoLight.intensity < 0.05f) infernoLight.enabled = false;
+            }
+
+            if (roarAudio != null)
+            {
+                roarAudio.volume = 0.72f * burnRemain01;
+                if (burnRemain01 <= 0.01f && roarAudio.isPlaying) roarAudio.Stop();
+            }
+
+            // Server-authoritative native thermal / fire damage ticks across the full elongated oval!
+            if (applyServerDamage && age < TotalBurnDuration - 2.5f && age >= nextDamageTick)
+            {
+                if (!initialFlashDone)
+                {
+                    initialFlashDone = true;
+                    ApplyNapalmFireDamagePulse(radius: 22.5f, peakFireDamage: 34.0f);
+                    nextDamageTick = age + 0.50f;
+                }
+                else
+                {
+                    float fuelCool = Mathf.Lerp(1.0f, 0.58f, Mathf.Clamp01(age / (TotalBurnDuration - 10.0f)));
+                    ApplyNapalmFireDamagePulse(radius: 19.0f, peakFireDamage: 15.0f * fuelCool * Mathf.Max(0.25f, burnRemain01));
+                    nextDamageTick = age + 0.50f;
+                }
+            }
+
+            if (age >= TotalBurnDuration + 14.0f)
+            {
+                Destroy(gameObject);
+            }
+        }
+
+        private void ApplyNapalmFireDamagePulse(float radius, float peakFireDamage)
+        {
+            if (groundFireLocalPos == null) return;
+            DamagedThisTick.Clear();
+            for (int n = 0; n < groundFireLocalPos.Length; n++)
+            {
+                Vector3 center = transform.TransformPoint(groundFireLocalPos[n]) + new Vector3(0f, 1.6f, 0f);
+                int count = Physics.OverlapSphereNonAlloc(center, radius, OverlapBuf, ~0, QueryTriggerInteraction.Ignore);
+                for (int c = 0; c < count; c++)
+                {
+                    var col = OverlapBuf[c];
+                    if (col == null) continue;
+                    var dmg = col.GetComponent<IDamageable>() ?? col.GetComponentInParent<IDamageable>();
+                    if (dmg == null || !DamagedThisTick.Add(dmg)) continue;
+                    var unit = dmg.GetUnit();
+                    if (unit == null || unit.disabled || unit is Missile) continue;
+
+                    Transform tr = dmg.GetTransform();
+                    float dist = tr != null ? Vector3.Distance(center, tr.position) : 0f;
+                    float falloff = Mathf.Clamp01(1f - (dist / (radius * 1.15f)));
+                    float fireDmg = peakFireDamage * (0.35f + 0.65f * falloff * falloff);
+                    if (fireDmg <= 0.1f) continue;
+
+                    try
+                    {
+                        dmg.TakeDamage(0f, 0f, 1f, fireDmg, 0f, ownerID);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            ActiveZones.Remove(this);
+        }
+
+        private static void EnsureSharedAudio()
+        {
+            if (CachedSplashWhooshClip == null) CachedSplashWhooshClip = BuildNapalmSplashAudioClip();
+            if (CachedFireRoarLoopClip == null) CachedFireRoarLoopClip = BuildNapalmRoarLoopAudioClip();
+        }
+
+        private static AudioClip BuildNapalmSplashAudioClip()
+        {
+            const int sr = 22050;
+            const float dur = 2.6f;
+            int n = (int)(sr * dur);
+            var data = new float[n];
+            uint rng = 0x5EEDBEEFu;
+            float lp1 = 0f, lp2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng >> 9) / 8388608f) * 2f - 1f;
+
+                float subEnv = Mathf.Exp(-t * 3.8f) * Mathf.Clamp01(t / 0.015f);
+                float sub = Mathf.Sin(2f * Mathf.PI * (52f - 16f * Mathf.Min(t, 1f)) * t) * subEnv * 0.72f;
+
+                lp1 += (white - lp1) * 0.09f;
+                lp2 += (lp1 - lp2) * 0.04f;
+                float whooshEnv = Mathf.Clamp01(t / 0.08f) * Mathf.Exp(-t * 1.15f);
+                float whoosh = (lp1 * 0.55f + lp2 * 0.95f) * whooshEnv * 1.6f;
+
+                data[i] = Mathf.Clamp(sub + whoosh, -0.98f, 0.98f);
+            }
+            var clip = AudioClip.Create("F4E_Napalm_SplashWhoosh", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildNapalmRoarLoopAudioClip()
+        {
+            const int sr = 22050;
+            const float dur = 3.0f;
+            int n = (int)(sr * dur);
+            var data = new float[n];
+            uint rng = 0xF14E2026u;
+            float lp = 0f, lpDeep = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng >> 9) / 8388608f) * 2f - 1f;
+                lp += (white - lp) * 0.14f;
+                lpDeep += (lp - lpDeep) * 0.035f;
+                float crackle = (Mathf.Abs(white) > 0.975f) ? (white * 0.48f) : 0f;
+                data[i] = Mathf.Clamp(lpDeep * 1.65f + lp * 0.35f + crackle, -0.95f, 0.95f);
+            }
+            const int fade = 2000;
+            for (int i = 0; i < fade; i++)
+            {
+                float w = i / (float)fade;
+                data[n - fade + i] = data[n - fade + i] * (1f - w) + data[i] * w;
+            }
+            var clip = AudioClip.Create("F4E_Napalm_RoarLoop", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
         }
     }
 
@@ -2248,7 +6346,7 @@ namespace F4PhantomMod
                 {
                     var set = wm.hardpointSets[s];
                     if (set == null) continue;
-                    bool mountIsPave = F4Loader.IsPaveSpikeMount(set.weaponMount);
+                    bool mountIsPave = F4Loader.IsPaveSpikeMount(set.mount.WeaponMount);
                     if (set.hardpoints == null) continue;
                     for (int h = 0; h < set.hardpoints.Count; h++)
                     {

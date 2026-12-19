@@ -53,11 +53,14 @@ namespace F4PhantomMod
         // Cached reflection into CountermeasureManager.countermeasureStations & Radar.jamAccumulation
         private static bool s_CmReflectionInit;
         private static FieldInfo s_CmStationsField;
+        private static FieldInfo s_StationCountermeasuresField;
         private static FieldInfo s_StationThreatTypesField;
         private static FieldInfo s_StationAmmoField;
         private static FieldInfo s_StationMaxAmmoField;
         private static FieldInfo s_StationDisplayNameField;
         private static FieldInfo s_RadarJamAccumField;
+        private static FieldInfo s_JammingPodRangeFalloffField;
+        private static FieldInfo s_JammingPodDirectionField;
 
         private static void EnsureCmReflection()
         {
@@ -70,12 +73,15 @@ namespace F4PhantomMod
                 Type stationType = typeof(CountermeasureManager).GetNestedType("CountermeasureStation", BindingFlags.NonPublic | BindingFlags.Public);
                 if (stationType != null)
                 {
+                    s_StationCountermeasuresField = stationType.GetField("countermeasures", bf);
                     s_StationThreatTypesField = stationType.GetField("threatTypes", bf);
                     s_StationAmmoField = stationType.GetField("ammo", bf);
                     s_StationMaxAmmoField = stationType.GetField("maxAmmo", bf);
                     s_StationDisplayNameField = stationType.GetField("displayName", bf);
                 }
                 s_RadarJamAccumField = AccessTools.Field(typeof(Radar), "jamAccumulation");
+                s_JammingPodRangeFalloffField = AccessTools.Field(typeof(JammingPod), "rangeFalloff");
+                s_JammingPodDirectionField = AccessTools.Field(typeof(JammingPod), "directionTransform");
             }
             catch (Exception ex)
             {
@@ -120,10 +126,6 @@ namespace F4PhantomMod
         private float flareBurstEndTime;
         private float nextFlareBurstAllowedTime;
         private bool ecmRecharging;
-        private float preJamEndTime;
-        private float nextPreJamAllowedTime;
-        private float lastHardRadarLockTime = -100f;
-        private float lastHardRadarLockPower;
 
         private readonly Dictionary<PersistentID, float> missileFirstSeen = new Dictionary<PersistentID, float>();
         private readonly List<PersistentID> staleMissileIds = new List<PersistentID>();
@@ -663,10 +665,6 @@ namespace F4PhantomMod
                     };
                 }
             }
-
-            if (!ev.isTarget || ev.power < 0.25f) return;
-            lastHardRadarLockTime = Time.time;
-            lastHardRadarLockPower = ev.power;
         }
 
         internal void NotifyPilotManualCmOverride(byte stationIndex)
@@ -711,8 +709,36 @@ namespace F4PhantomMod
                 if (flareStationIdx == byte.MaxValue && threats.Contains("IR"))
                 {
                     flareStationIdx = (byte)i;
-                    if (s_StationAmmoField != null) flareAmmoCached = (int)s_StationAmmoField.GetValue(st);
-                    if (s_StationMaxAmmoField != null) flareMaxAmmoCached = (int)s_StationMaxAmmoField.GetValue(st);
+                    bool readLiveCm = false;
+                    if (s_StationCountermeasuresField != null &&
+                        s_StationCountermeasuresField.GetValue(st) is IList cmList &&
+                        cmList.Count > 0)
+                    {
+                        int sumAmmo = 0;
+                        int sumMax = 0;
+                        for (int c = 0; c < cmList.Count; c++)
+                        {
+                            if (cmList[c] is Countermeasure cm && cm != null && !cm.chargeable)
+                            {
+                                readLiveCm = true;
+                                int liveA = Mathf.Max(0, cm.ammo);
+                                int liveM = (cm is FlareEjector fe && fe.GetMaxAmmo() > 0) ? fe.GetMaxAmmo() : liveA;
+                                sumAmmo += liveA;
+                                sumMax += Mathf.Max(liveM, liveA);
+                            }
+                        }
+                        if (readLiveCm)
+                        {
+                            flareAmmoCached = sumAmmo;
+                            flareMaxAmmoCached = sumMax;
+                        }
+                    }
+
+                    if (!readLiveCm)
+                    {
+                        if (s_StationAmmoField != null) flareAmmoCached = Mathf.Max(0, (int)s_StationAmmoField.GetValue(st));
+                        if (s_StationMaxAmmoField != null) flareMaxAmmoCached = Mathf.Max((int)s_StationMaxAmmoField.GetValue(st), flareAmmoCached);
+                    }
                 }
                 if (jammerStationIdx == byte.MaxValue && (threats.Contains("ARH") || threats.Contains("SARH")))
                 {
@@ -728,7 +754,7 @@ namespace F4PhantomMod
 
             if (!wsoHoldingCm)
             {
-                byte currentIdx = aircraft.countermeasureManager.activeIndex;
+                byte currentIdx = aircraft.countermeasureManager.activeIndex ?? byte.MaxValue;
                 if (currentIdx != byte.MaxValue && (cmStationCountCached == 0 || currentIdx < cmStationCountCached))
                     savedPlayerStationIdx = currentIdx;
             }
@@ -778,6 +804,40 @@ namespace F4PhantomMod
             {
                 s_InternalWsoCmCall = false;
             }
+        }
+
+        private static bool IsAircraftInNotchAngle(GlobalPosition acPos, Vector3 acVel, GlobalPosition threatPos, out float offNotchDeg)
+        {
+            offNotchDeg = 90f;
+            Vector3 toThreat = threatPos - acPos;
+            if (toThreat.sqrMagnitude < 1f) return false;
+
+            float speed = acVel.magnitude;
+            if (speed < 15f)
+            {
+                offNotchDeg = 0f;
+                return true;
+            }
+
+            Vector3 dirToThreat = toThreat.normalized;
+            float radialSpeed = Mathf.Abs(Vector3.Dot(dirToThreat, acVel));
+
+            // Exact match to Nuclear Option's ThreatItem / AIPilotCombatModes.EvadeModeRadar notch vector:
+            // 0 deg = flying strictly perpendicular (beam/notch) to the missile or guiding radar; 90 deg = hot or cold.
+            Vector3 rhs = Vector3.Cross(toThreat, acVel);
+            if (rhs.sqrMagnitude > 0.0001f)
+            {
+                Vector3 notchVec = Vector3.Cross(-dirToThreat, rhs);
+                if (Vector3.Dot(notchVec, acVel) < 0f) notchVec = -notchVec;
+                offNotchDeg = Vector3.Angle(notchVec, acVel);
+            }
+            else
+            {
+                offNotchDeg = 90f;
+            }
+
+            // Nuclear Option AI jams at < 20 deg off notch; allow 22 deg for smooth pilot control (or very low Doppler <= 38 m/s)
+            return offNotchDeg <= 22f || radialSpeed <= 38f;
         }
 
         private void UpdateSmartDefenseOfficer(bool wsoOnboard)
@@ -855,8 +915,10 @@ namespace F4PhantomMod
             float bestIrTti = float.MaxValue;
 
             bool hasRadarThreat = false;
-            float bestRadarDist = float.MaxValue;
-            float bestRadarTti = float.MaxValue;
+            bool hasRadarInRange = false;
+            bool hasRadarInRangeAndNotch = false;
+            float bestNotchedDist = float.MaxValue;
+            float bestNotchedTti = float.MaxValue;
 
             if (missileWarning == null && aircraft != null)
             {
@@ -866,7 +928,7 @@ namespace F4PhantomMod
             if (mw != null && mw.knownMissiles != null && mw.knownMissiles.Count > 0)
             {
                 GlobalPosition acPos = aircraft.GlobalPosition();
-                Vector3 acVel = aircraft.rb != null ? aircraft.rb.velocity : Vector3.zero;
+                Vector3 acVel = aircraft.rb != null ? aircraft.rb.linearVelocity : Vector3.zero;
 
                 for (int i = 0; i < mw.knownMissiles.Count; i++)
                 {
@@ -883,7 +945,7 @@ namespace F4PhantomMod
                     float dist = rel.magnitude;
                     if (dist < 1f) continue;
 
-                    Vector3 msVel = ms.rb != null ? ms.rb.velocity : Vector3.zero;
+                    Vector3 msVel = ms.rb != null ? ms.rb.linearVelocity : Vector3.zero;
                     float closingSpeed = Vector3.Dot(msVel - acVel, -rel / dist);
 
                     // Ignore defeated/overshot missiles flying away
@@ -907,8 +969,27 @@ namespace F4PhantomMod
                              string.Equals(seeker, "SARH", StringComparison.OrdinalIgnoreCase))
                     {
                         hasRadarThreat = true;
-                        if (tti < bestRadarTti) bestRadarTti = tti;
-                        if (dist < bestRadarDist) bestRadarDist = dist;
+
+                        bool isArh = string.Equals(seeker, "ARH", StringComparison.OrdinalIgnoreCase);
+                        bool seekerActiveOrClose = !isArh ||
+                                                   ms.seekerMode == Missile.SeekerMode.activeLock ||
+                                                   ms.seekerMode == Missile.SeekerMode.activeSearch ||
+                                                   dist <= 5000f;
+                        // Match Nuclear Option's AIPilotCombatModes.EvadeModeRadar (TTI < 8s) & terminal active envelope
+                        bool inRange = dist <= 9000f && (tti <= 8.0f || dist <= 5500f) && seekerActiveOrClose;
+                        if (inRange)
+                        {
+                            hasRadarInRange = true;
+                            GlobalPosition evasionPos = ms.GlobalPosition();
+                            try { evasionPos = ms.GetEvasionPoint(); } catch { }
+
+                            if (IsAircraftInNotchAngle(acPos, acVel, evasionPos, out _))
+                            {
+                                hasRadarInRangeAndNotch = true;
+                                if (tti < bestNotchedTti) bestNotchedTti = tti;
+                                if (dist < bestNotchedDist) bestNotchedDist = dist;
+                            }
+                        }
                     }
                 }
             }
@@ -969,6 +1050,8 @@ namespace F4PhantomMod
             }
 
             // 2. Radar Jammer Capacitor Pulse Scheduling
+            // Strictly requires an incoming radar missile to be BOTH in effective ECM range AND within the notch angle
+            // (matches Nuclear Option's Doppler radar formula and AIPilotCombatModes.EvadeModeRadar).
             bool allowEcm = (defenseMode == F4WsoDefenseMode.AutoAll || defenseMode == F4WsoDefenseMode.EcmOnly) &&
                             jammerStationIdx != byte.MaxValue;
             float charge01 = powerSupply != null ? Mathf.Clamp01(powerSupply.GetCharge()) : 1f;
@@ -976,10 +1059,9 @@ namespace F4PhantomMod
 
             if (allowEcm)
             {
-                bool inRadarDanger = hasRadarThreat && (bestRadarDist <= 7800f || bestRadarTti <= 11.5f);
-                if (inRadarDanger)
+                if (hasRadarInRangeAndNotch)
                 {
-                    bool terminal = bestRadarTti < 3.6f || bestRadarDist < 2400f;
+                    bool terminal = bestNotchedTti < 3.6f || bestNotchedDist < 2400f;
                     float floorCharge = terminal ? 0.07f : (mood == WsoMood.Panicked ? 0.09f : 0.17f);
                     float resumeCharge = terminal ? 0.20f : (mood == WsoMood.Panicked ? 0.22f : 0.35f);
 
@@ -996,24 +1078,14 @@ namespace F4PhantomMod
                     {
                         wantEcm = true;
                         string cap = terminal
-                            ? "Burning jammer — radar missile terminal!"
-                            : "Jammer hot — pulsing ECM on radar threat!";
+                            ? "In the notch — burning jammer on terminal missile!"
+                            : "In the notch — pulsing ECM on radar threat!";
                         NotifyWsoOrCaption("evade_chaff", cap, "wso_auto_ecm", 5.5f, interrupt: terminal);
                     }
                 }
                 else
                 {
                     ecmRecharging = false;
-
-                    // Preventive ECM burst when hard-locked by an enemy SAM/fighter radar (if capacitor healthy & avionics intact)
-                    bool hardLockActive = (Time.time - lastHardRadarLockTime) < 0.65f && lastHardRadarLockPower > 0.30f;
-                    if (hardLockActive && avionicsDmg < 0.80f && mood != WsoMood.Wounded &&
-                        charge01 > 0.62f && Time.time >= nextPreJamAllowedTime && Time.time >= preJamEndTime)
-                    {
-                        preJamEndTime = Time.time + 1.10f;
-                        nextPreJamAllowedTime = Time.time + 5.0f;
-                        NotifyWsoOrCaption("evade_chaff", "Spiked — pulsing jammer to break lock!", "wso_auto_prejam", 7.5f);
-                    }
                 }
             }
             else
@@ -1023,7 +1095,7 @@ namespace F4PhantomMod
 
             // 3. Arbitration: Short 0.2s Flare bursts interrupt ECM cleanly so WSO juggles BOTH!
             bool flareActiveNow = allowFlares && Time.time < flareBurstEndTime && flareAmmoCached > 0;
-            bool ecmActiveNow = allowEcm && (wantEcm || (Time.time < preJamEndTime && charge01 > 0.22f));
+            bool ecmActiveNow = allowEcm && wantEcm;
 
             if (flareActiveNow)
             {
@@ -1043,7 +1115,7 @@ namespace F4PhantomMod
             {
                 if (wsoHoldingCm) ReleaseWsoCountermeasureHold();
 
-                if (allowEcm && hasRadarThreat && ecmRecharging)
+                if (allowEcm && hasRadarInRangeAndNotch && ecmRecharging)
                 {
                     cmHudStateText = $"ECM CHG {Mathf.RoundToInt(charge01 * 100f)}%";
                     cmHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
@@ -1052,6 +1124,20 @@ namespace F4PhantomMod
                 {
                     cmHudStateText = "FLARES OUT!";
                     cmHudStateColor = new Color(1.00f, 0.36f, 0.36f, 1f);
+                    if (flareMaxAmmoCached > 0 && (bestIrDist <= 2800f || bestIrTti <= 4.6f))
+                    {
+                        NotifyWsoOrCaption("warn_cm_empty", "Countermeasures dry! Kinematically defeat it!", "warn_cm_empty", 20f);
+                    }
+                }
+                else if (allowEcm && hasRadarInRange && !hasRadarInRangeAndNotch)
+                {
+                    cmHudStateText = "NOTCH!";
+                    cmHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
+                }
+                else if (allowEcm && hasRadarThreat && !hasRadarInRange)
+                {
+                    cmHudStateText = "MSL FAR";
+                    cmHudStateColor = new Color(0.68f, 0.84f, 0.96f, 1f);
                 }
                 else
                 {
@@ -1156,16 +1242,71 @@ namespace F4PhantomMod
             return raw;
         }
 
-        private bool IsHostileRadarCandidate(Unit u, GlobalPosition acPos, float maxRange, bool samOnly, out bool isSurfaceAirDef, out float dist)
+        private enum WeaselRejectReason
+        {
+            None = 0,
+            Invalid = 1,
+            OutOfRange = 2,
+            NoLos = 3,
+            NotTracked = 4,
+            OutOfCone = 5
+        }
+
+        private void GetWeaselPodLimits(out float minRange, out float maxRange, out float maxAlignDeg, out AnimationCurve falloff, out Transform dirTr)
+        {
+            minRange = 120f;
+            maxRange = 20000f;
+            maxAlignDeg = 180f;
+            falloff = null;
+            dirTr = null;
+
+            if (weaselJamStation != null && weaselJamStation.WeaponInfo != null)
+            {
+                var req = weaselJamStation.WeaponInfo.targetRequirements;
+                if (req.minRange > minRange) minRange = req.minRange;
+                if (req.maxRange > 200f) maxRange = req.maxRange;
+                if (req.minAlignment > 0.5f && req.minAlignment < 179.5f) maxAlignDeg = req.minAlignment;
+            }
+
+            if (weaselJamPod != null)
+            {
+                try
+                {
+                    if (s_JammingPodRangeFalloffField != null)
+                        falloff = s_JammingPodRangeFalloffField.GetValue(weaselJamPod) as AnimationCurve;
+                    if (s_JammingPodDirectionField != null)
+                        dirTr = s_JammingPodDirectionField.GetValue(weaselJamPod) as Transform;
+                }
+                catch { }
+
+                if (falloff != null && falloff.length > 0)
+                {
+                    float curveEnd = falloff.keys[falloff.length - 1].time;
+                    if (curveEnd > 500f && curveEnd < maxRange)
+                        maxRange = curveEnd;
+                }
+            }
+        }
+
+        private bool IsHostileRadarCandidate(
+            Unit u,
+            GlobalPosition acPos,
+            float minRange,
+            float maxRange,
+            float maxAlignDeg,
+            AnimationCurve falloff,
+            Transform podDirTr,
+            bool samOnly,
+            out bool isSurfaceAirDef,
+            out float dist,
+            out WeaselRejectReason rejectReason)
         {
             isSurfaceAirDef = false;
             dist = float.MaxValue;
+            rejectReason = WeaselRejectReason.Invalid;
 
             if (u == null || u.disabled || u == aircraft || u is Missile) return false;
             if (aircraft.NetworkHQ != null && u.NetworkHQ == aircraft.NetworkHQ) return false;
-
-            dist = (u.GlobalPosition() - acPos).magnitude;
-            if (dist < 120f || dist > maxRange) return false;
 
             bool hasRadar = u.HasRadarEmission() || (u.radar is Radar);
             if (!hasRadar) return false;
@@ -1173,14 +1314,65 @@ namespace F4PhantomMod
             bool isAir = u is Aircraft;
             float antiAir = u.definition != null ? u.definition.roleIdentity.antiAir : 0f;
             isSurfaceAirDef = !isAir && (hasRadar || antiAir >= 0.25f);
-
             if (samOnly && !isSurfaceAirDef) return false;
+
+            // Exact match to JammingPod.FixedUpdate(): pod will not jam untracked units
+            if (aircraft.NetworkHQ == null || !aircraft.NetworkHQ.IsTargetBeingTracked(u))
+            {
+                rejectReason = WeaselRejectReason.NotTracked;
+                return false;
+            }
+
+            // Strictly enforce pod's real min/max range AND rangeFalloff effective strength
+            Vector3 toUnit = u.GlobalPosition() - acPos;
+            dist = toUnit.magnitude;
+            if (dist < minRange || dist > maxRange)
+            {
+                rejectReason = WeaselRejectReason.OutOfRange;
+                return false;
+            }
+            if (falloff != null && falloff.Evaluate(dist) < 0.06f)
+            {
+                rejectReason = WeaselRejectReason.OutOfRange;
+                return false;
+            }
+
+            // Optional WeaponInfo alignment cone if configured on the pod
+            if (maxAlignDeg < 179.5f && dist > 1f)
+            {
+                float offNose = Vector3.Angle(aircraft.transform.forward, toUnit / dist);
+                if (offNose > maxAlignDeg)
+                {
+                    rejectReason = WeaselRejectReason.OutOfCone;
+                    return false;
+                }
+            }
+
+            // Exact match to JammingPod.FixedUpdate(): terrain/building Linecast blocks the beam
+            Vector3 jamOrigin = podDirTr != null ? podDirTr.position : aircraft.transform.position;
+            Transform scanTr = u.radar != null ? u.radar.GetScanPoint() : null;
+            Vector3 tgtScanPos = scanTr != null ? scanTr.position : u.transform.position;
+            if (Physics.Linecast(jamOrigin, tgtScanPos, PhysicsLayers.StaticsMask))
+            {
+                rejectReason = WeaselRejectReason.NoLos;
+                return false;
+            }
+
+            rejectReason = WeaselRejectReason.None;
             return true;
         }
 
-        private Unit SelectWeaselJamTarget(float maxRange, out bool fromPilotLock)
+        private Unit SelectWeaselJamTarget(
+            float minRange,
+            float maxRange,
+            float maxAlignDeg,
+            AnimationCurve falloff,
+            Transform podDirTr,
+            out bool fromPilotLock,
+            out WeaselRejectReason lockedRejectReason)
         {
             fromPilotLock = false;
+            lockedRejectReason = WeaselRejectReason.None;
             if (aircraft == null) return null;
 
             bool samOnly = weaselJamMode == F4WsoWeaselJamMode.SamOnly;
@@ -1193,7 +1385,7 @@ namespace F4PhantomMod
             float bestScore = float.MinValue;
             bool bestFromLock = false;
 
-            // 1. Pilot's locked targets (highest priority — Bear always supports the pilot's designated threat)
+            // 1. Pilot's locked targets (highest priority — Bear always supports the pilot's designated threat when in range & LOS)
             if (aircraft.weaponManager != null)
             {
                 List<Unit> locked = aircraft.weaponManager.GetTargetList();
@@ -1203,8 +1395,12 @@ namespace F4PhantomMod
                     {
                         Unit u = locked[i];
                         if (u == null) continue;
-                        if (!IsHostileRadarCandidate(u, acPos, maxRange, samOnly, out bool isSurfSam, out float dist))
+                        if (!IsHostileRadarCandidate(u, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out bool isSurfSam, out float dist, out WeaselRejectReason rr))
+                        {
+                            if (lockedRejectReason == WeaselRejectReason.None && (rr == WeaselRejectReason.OutOfRange || rr == WeaselRejectReason.NoLos || rr == WeaselRejectReason.OutOfCone))
+                                lockedRejectReason = rr;
                             continue;
+                        }
 
                         weaselSeenCandidateIds.Add(u.persistentID);
                         float score = 5000f + (isSurfSam ? 400f : 0f) - dist * 0.025f;
@@ -1228,7 +1424,7 @@ namespace F4PhantomMod
             float now = Time.time;
             bool holdCurrent = weaselTarget != null &&
                                now < weaselTargetHoldUntil &&
-                               IsHostileRadarCandidate(weaselTarget, acPos, maxRange, samOnly, out _, out _);
+                               IsHostileRadarCandidate(weaselTarget, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out _, out _, out _);
 
             // 2. Active RWR emitters painting or hard-locking our Phantom
             bool currentIsHardLocking = false;
@@ -1243,7 +1439,7 @@ namespace F4PhantomMod
                 if (now - rec.LastSeenTime > 6.0f) continue;
                 Unit u = rec.Emitter;
                 if (u == null || weaselSeenCandidateIds.Contains(u.persistentID)) continue;
-                if (!IsHostileRadarCandidate(u, acPos, maxRange, samOnly, out bool isSurfSam, out float dist))
+                if (!IsHostileRadarCandidate(u, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out bool isSurfSam, out float dist, out _))
                     continue;
 
                 weaselSeenCandidateIds.Add(u.persistentID);
@@ -1280,7 +1476,7 @@ namespace F4PhantomMod
                 {
                     if (ti == null || !ti.TryGetUnit(out Unit u) || u == null) continue;
                     if (weaselSeenCandidateIds.Contains(u.persistentID)) continue;
-                    if (!IsHostileRadarCandidate(u, acPos, maxRange, samOnly, out bool isSurfSam, out float dist))
+                    if (!IsHostileRadarCandidate(u, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out bool isSurfSam, out float dist, out _))
                         continue;
 
                     weaselSeenCandidateIds.Add(u.persistentID);
@@ -1383,7 +1579,7 @@ namespace F4PhantomMod
             }
 
             // Ground / carrier deck safety while gear is down at low speed or on the ground
-            float speedMs = aircraft.rb != null ? aircraft.rb.velocity.magnitude : 0f;
+            float speedMs = aircraft.rb != null ? aircraft.rb.linearVelocity.magnitude : 0f;
             if (aircraft.gearDeployed && (aircraft.radarAlt < 8f || speedMs < 35f))
             {
                 weaselTarget = null;
@@ -1409,13 +1605,9 @@ namespace F4PhantomMod
                 return;
             }
 
-            float maxRange = 30000f;
-            if (weaselJamStation.WeaponInfo != null && weaselJamStation.WeaponInfo.targetRequirements.maxRange > 500f)
-            {
-                maxRange = Mathf.Clamp(weaselJamStation.WeaponInfo.targetRequirements.maxRange, 10000f, 45000f);
-            }
+            GetWeaselPodLimits(out float minRange, out float maxRange, out float maxAlignDeg, out AnimationCurve falloff, out Transform podDirTr);
 
-            Unit candidate = SelectWeaselJamTarget(maxRange, out bool fromPilotLock);
+            Unit candidate = SelectWeaselJamTarget(minRange, maxRange, maxAlignDeg, falloff, podDirTr, out bool fromPilotLock, out WeaselRejectReason lockedReject);
             float charge01 = powerSupply != null ? Mathf.Clamp01(powerSupply.GetCharge()) : 1f;
 
             if (candidate == null)
@@ -1425,8 +1617,26 @@ namespace F4PhantomMod
                 {
                     weaselCapRecharging = false;
                 }
-                weaselHudStateText = $"STBY {Mathf.RoundToInt(charge01 * 100f)}%";
-                weaselHudStateColor = new Color(0.55f, 0.94f, 0.68f, 1f);
+                if (lockedReject == WeaselRejectReason.OutOfRange)
+                {
+                    weaselHudStateText = "OUT RNG";
+                    weaselHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
+                }
+                else if (lockedReject == WeaselRejectReason.NoLos)
+                {
+                    weaselHudStateText = "NO LOS";
+                    weaselHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
+                }
+                else if (lockedReject == WeaselRejectReason.OutOfCone)
+                {
+                    weaselHudStateText = "OUT ARC";
+                    weaselHudStateColor = new Color(1.00f, 0.85f, 0.36f, 1f);
+                }
+                else
+                {
+                    weaselHudStateText = $"STBY {Mathf.RoundToInt(charge01 * 100f)}%";
+                    weaselHudStateColor = new Color(0.55f, 0.94f, 0.68f, 1f);
+                }
                 return;
             }
 
@@ -1724,7 +1934,7 @@ namespace F4PhantomMod
                 if (aircraft.NetworkHQ.TryGetKnownPosition(u, out GlobalPosition knownPos))
                 {
                     avgTargetLocal += knownPos.ToLocalPosition();
-                    if (u.rb != null) avgTargetVel += u.rb.velocity;
+                    if (u.rb != null) avgTargetVel += u.rb.linearVelocity;
                     validTargets++;
                 }
             }
@@ -1749,7 +1959,7 @@ namespace F4PhantomMod
             Vector3 releaseGlobalV = acGlobal.AsVector3() - Vector3.up * spawnOffsetY;
             Vector3 targetGlobalV = avgTargetGlobal.AsVector3();
 
-            Vector3 acVel = aircraft.rb != null ? aircraft.rb.velocity : aircraft.transform.forward * 180f;
+            Vector3 acVel = aircraft.rb != null ? aircraft.rb.linearVelocity : aircraft.transform.forward * 180f;
             Vector3 initBombVel = acVel - Vector3.up * (9.81f * 0.25f) + spec.MuzzleVelocity * aircraft.transform.forward;
 
             // Aircraft pitch & bank angles
@@ -2396,7 +2606,7 @@ namespace F4PhantomMod
     public static class F4Aircraft_Countermeasures_WsoPatch
     {
         [HarmonyPrefix]
-        public static bool Prefix(Aircraft __instance, bool active, byte index)
+        public static bool Prefix(Aircraft __instance, bool active, byte? index)
         {
             if (F4WsoTacticalController.s_InternalWsoCmCall)
                 return true;
@@ -2408,18 +2618,20 @@ namespace F4PhantomMod
             if (active)
             {
                 // Pilot manually hit countermeasures -> yield immediately
-                ctrl.NotifyPilotManualCmOverride(index);
+                if (index.HasValue)
+                    ctrl.NotifyPilotManualCmOverride(index.Value);
                 return true;
             }
 
             // PilotPlayerState sends Countermeasures(false, activeIndex) every frame when button isn't held
-            if (index == ctrl.ActiveWsoStationIndex)
+            if (index.HasValue && index.Value == ctrl.ActiveWsoStationIndex)
             {
                 return false;
             }
 
             // NextCountermeasure() / ChooseCountermeasure() switched to a different station -> allow & remember
-            ctrl.UpdateSavedPlayerStationIndex(index);
+            if (index.HasValue)
+                ctrl.UpdateSavedPlayerStationIndex(index.Value);
             return true;
         }
     }

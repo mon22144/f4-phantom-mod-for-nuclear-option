@@ -6078,10 +6078,12 @@ namespace F4PhantomMod
                 F4CockpitCassetteController.FindOn(__instance.aircraft)?.NotifyDamageHit(
                     __instance.aircraft.cockpit, total, pierceDamage + blastDamage + fireDamage, impactDamage, isPilotHit: true);
 
-                if (!Plugin.IsAdvancedDamageEnabled) return;
+                if (Plugin.IsAdvancedDamageEnabled)
+                {
+                    var dmgCtrl = __instance.aircraft.GetComponent<F4CockpitDamageController>();
+                    dmgCtrl?.NotifyDamageHit(__instance.aircraft.cockpit, total, pierceDamage, blastDamage, isPilotHit: true);
+                }
 
-                var dmgCtrl = __instance.aircraft.GetComponent<F4CockpitDamageController>();
-                dmgCtrl?.NotifyDamageHit(__instance.aircraft.cockpit, total, pierceDamage, blastDamage, isPilotHit: true);
                 var wsoCtrl = __instance.aircraft.GetComponent<F4WsoVoiceController>();
                 bool isFrontPilot = __instance.aircraft.pilots != null &&
                                     __instance.aircraft.pilots.Length > 0 &&

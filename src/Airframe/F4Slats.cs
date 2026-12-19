@@ -88,7 +88,7 @@ namespace F4PhantomMod
             }
 
             Transform refTr = (Aircraft.cockpit != null) ? Aircraft.cockpit.transform : Aircraft.transform;
-            Vector3 localAirVel = refTr.InverseTransformDirection(rb.velocity - Aircraft.GetWindVelocity());
+            Vector3 localAirVel = refTr.InverseTransformDirection(rb.linearVelocity - Aircraft.GetWindVelocity());
             Alpha = (localAirVel.sqrMagnitude > 1f)
                 ? (Mathf.Atan2(-localAirVel.y, localAirVel.z) * Mathf.Rad2Deg)
                 : 0f;

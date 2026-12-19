@@ -1642,8 +1642,8 @@ namespace F4PhantomMod
 
             var rb = debris.AddComponent<Rigidbody>();
             rb.mass = Mathf.Clamp(lb.size.x * lb.size.y * lb.size.z * 80f, 12f, 260f);
-            rb.drag = 0.06f;
-            rb.angularDrag = 0.08f;
+            rb.linearDamping = 0.06f;
+            rb.angularDamping = 0.08f;
             rb.useGravity = true;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
@@ -1653,7 +1653,7 @@ namespace F4PhantomMod
             Vector3 baseVel = acRb != null ? acRb.GetPointVelocity(worldCenter) : Vector3.zero;
             Vector3 outDir = ownerAc != null ? (worldCenter - ownerAc.transform.position).normalized : Vector3.up;
             if (outDir.sqrMagnitude < 0.05f) outDir = Vector3.up;
-            rb.velocity = baseVel + outDir * UnityEngine.Random.Range(4.5f, 10.5f) + Vector3.up * UnityEngine.Random.Range(1.2f, 4.0f);
+            rb.linearVelocity = baseVel + outDir * UnityEngine.Random.Range(4.5f, 10.5f) + Vector3.up * UnityEngine.Random.Range(1.2f, 4.0f);
             rb.angularVelocity = new Vector3(
                 UnityEngine.Random.Range(-7.5f, 7.5f),
                 UnityEngine.Random.Range(-6.0f, 6.0f),

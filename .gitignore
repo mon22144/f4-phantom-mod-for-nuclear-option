@@ -1,6 +1,7 @@
 # Build outputs & compiled binaries (upload DLLs to GitHub Releases, not git source)
 bin/
 obj/
+dist/
 *.dll
 *.pdb
 *.zip
