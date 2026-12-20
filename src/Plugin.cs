@@ -37,7 +37,7 @@ namespace F4PhantomMod
     {
         public const string PluginGuid = "com.user.f4phantom";
         public const string PluginName = "F-4E Phantom II Mod";
-        public const string PluginVersion = "1.4.8";
+        public const string PluginVersion = "1.4.9";
 
         public static ManualLogSource Log;
 

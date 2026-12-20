@@ -2666,6 +2666,19 @@ namespace F4PhantomMod
             Enqueue(breakTag, WsoPriority.Critical, 6.5f, "evade_break", 2.5f);
         }
 
+        private bool TryGetFactionKnownLocalPosition(Unit enemy, out Vector3 knownLocalPos)
+        {
+            knownLocalPos = Vector3.zero;
+            if (enemy == null || aircraft == null || aircraft.NetworkHQ == null)
+                return false;
+
+            if (!aircraft.NetworkHQ.TryGetKnownPosition(enemy, out GlobalPosition knownPos))
+                return false;
+
+            knownLocalPos = knownPos.ToLocalPosition();
+            return true;
+        }
+
         private void UpdateTargetAwareness()
         {
             if (Time.time - lastRadarScanCheck < 1.5f) return;
@@ -2683,6 +2696,7 @@ namespace F4PhantomMod
                         Unit u = targets[i];
                         if (u == null || u.disabled) continue;
                         if (aircraft.NetworkHQ != null && u.NetworkHQ == aircraft.NetworkHQ) continue;
+                        if (!TryGetFactionKnownLocalPosition(u, out _)) continue;
                         if (!announcedTargets.Add(u.persistentID)) continue;
 
                         if (u is Aircraft)
@@ -2701,8 +2715,9 @@ namespace F4PhantomMod
                     TrackingInfo info = kv.Value;
                     if (info == null || !info.TryGetUnit(out Unit enemy) || enemy == null || enemy.disabled) continue;
                     if (enemy.NetworkHQ == null || enemy.NetworkHQ == aircraft.NetworkHQ) continue;
+                    if (!TryGetFactionKnownLocalPosition(enemy, out Vector3 knownPos)) continue;
 
-                    float dist = Vector3.Distance(enemy.transform.position, aircraft.transform.position);
+                    float dist = Vector3.Distance(knownPos, aircraft.transform.position);
                     if (enemy is Aircraft && dist < 13000f)
                     {
                         announcedTargets.Add(kv.Key);
@@ -2726,8 +2741,9 @@ namespace F4PhantomMod
                 for (int i = 0; i < scratchNewBandits.Count; i++)
                 {
                     Unit b = scratchNewBandits[i];
-                    float dist = Vector3.Distance(b.transform.position, aircraft.transform.position);
-                    string clockTag = ComputeClockTag(b.transform.position);
+                    if (!TryGetFactionKnownLocalPosition(b, out Vector3 knownPos)) continue;
+                    float dist = Vector3.Distance(knownPos, aircraft.transform.position);
+                    string clockTag = ComputeClockTag(knownPos);
                     if (dist < 4200f && (clockTag == "clock_05" || clockTag == "clock_06" || clockTag == "clock_07"))
                     {
                         rearThreat = b;
@@ -2745,25 +2761,26 @@ namespace F4PhantomMod
         private void AnnounceContact(Unit enemy, bool allowSixWarning)
         {
             if (enemy == null || enemy.disabled) return;
-            float dist = Vector3.Distance(enemy.transform.position, aircraft.transform.position);
+            if (!TryGetFactionKnownLocalPosition(enemy, out Vector3 knownPos)) return;
+            float dist = Vector3.Distance(knownPos, aircraft.transform.position);
 
             if (enemy is Aircraft)
             {
-                string clockTag = ComputeClockTag(enemy.transform.position);
+                string clockTag = ComputeClockTag(knownPos);
                 if (allowSixWarning && dist < 4200f && (clockTag == "clock_05" || clockTag == "clock_06" || clockTag == "clock_07"))
                 {
                     EnqueueCallout(new[] { "six_warning", clockTag }, ComputeCurrentMood(), WsoPriority.High, "six_warn", 10f, 3.0f);
                     return;
                 }
 
-                string altTag = ComputeAltitudeOrProximityTag(enemy.transform.position, closeRangeMeters: 3000f);
+                string altTag = ComputeAltitudeOrProximityTag(knownPos, closeRangeMeters: 3000f);
                 EnqueueCallout(new[] { "contact_bandit", clockTag, altTag }, ComputeCurrentMood(), WsoPriority.Normal, "contact_air", 12f, 4.0f);
                 return;
             }
 
             if (IsAirDefenseUnit(enemy))
             {
-                string clockTag = ComputeClockTag(enemy.transform.position);
+                string clockTag = ComputeClockTag(knownPos);
                 EnqueueCallout(new[] { "contact_sam", clockTag }, ComputeCurrentMood(), WsoPriority.Normal, "contact_sam", 16f, 4.0f);
             }
         }
@@ -3292,8 +3309,9 @@ namespace F4PhantomMod
         {
             if (!IsLocalPlayerActive() || target == null || target.disabled) return;
             if (aircraft.NetworkHQ != null && target.NetworkHQ == aircraft.NetworkHQ) return;
+            if (!TryGetFactionKnownLocalPosition(target, out Vector3 knownPos)) return;
 
-            float dist = Vector3.Distance(target.transform.position, aircraft.transform.position);
+            float dist = Vector3.Distance(knownPos, aircraft.transform.position);
             if (dist > 18000f) return;
 
             if (announcedTargets.Add(target.persistentID))
