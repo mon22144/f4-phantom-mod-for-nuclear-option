@@ -949,60 +949,64 @@ namespace F4PhantomMod
                         hw.CylinderBetween(new Vector3(side * 0.31f, 0.09f, 5.98f), new Vector3(side * 0.27f, 0.09f, 7.52f), 0.013f, 8, uvTiFlange);
                     }
 
-                    // 2) Aft-of-WSO Dorsal Spine Bay (Z = 1.40..2.40, Y = 1.12..1.60)
-                    liner.AxisBox(new Vector3(0f, 1.14f, 1.90f), new Vector3(0.76f, 0.04f, 0.98f), uvBayPanel);
-                    liner.AxisBox(new Vector3(0f, 1.36f, 1.42f), new Vector3(0.68f, 0.44f, 0.045f), uvBayPanel);
-                    liner.AxisBox(new Vector3(0f, 1.36f, 2.38f), new Vector3(0.68f, 0.44f, 0.045f), uvBayPanel);
-                    hw.Cylinder(new Vector3(0f, 1.34f, 1.90f), 0.20f, 0.86f, 2, 16, uvSparWeb);
-                    hw.AxisBox(new Vector3(0f, 1.35f, 1.66f), new Vector3(0.64f, 0.38f, 0.026f), uvTiFlange);
-                    hw.AxisBox(new Vector3(0f, 1.35f, 1.90f), new Vector3(0.64f, 0.38f, 0.026f), uvSparWeb);
-                    hw.AxisBox(new Vector3(0f, 1.35f, 2.14f), new Vector3(0.64f, 0.38f, 0.026f), uvTiFlange);
-                    hw.CylinderBetween(new Vector3(-0.26f, 1.42f, 1.46f), new Vector3(-0.26f, 1.42f, 2.34f), 0.015f, 8, uvVulcanSteel);
-                    hw.CylinderBetween(new Vector3( 0.26f, 1.42f, 1.46f), new Vector3( 0.26f, 1.42f, 2.34f), 0.015f, 8, uvVulcanSteel);
+                    // 2) Aft-of-WSO Dorsal Spine Bay (Z = 1.40..2.40, Y = 1.12..1.52 — strictly inside curved dorsal spine)
+                    liner.AxisBox(new Vector3(0f, 1.14f, 1.90f), new Vector3(0.70f, 0.04f, 0.98f), uvBayPanel);
+                    liner.AxisBox(new Vector3(0f, 1.33f, 1.42f), new Vector3(0.60f, 0.38f, 0.045f), uvBayPanel);
+                    liner.AxisBox(new Vector3(0f, 1.33f, 2.38f), new Vector3(0.60f, 0.38f, 0.045f), uvBayPanel);
+                    hw.Cylinder(new Vector3(0f, 1.33f, 1.90f), 0.19f, 0.86f, 2, 16, uvSparWeb);
+                    hw.AxisBox(new Vector3(0f, 1.33f, 1.66f), new Vector3(0.58f, 0.36f, 0.026f), uvTiFlange);
+                    hw.AxisBox(new Vector3(0f, 1.33f, 1.90f), new Vector3(0.58f, 0.36f, 0.026f), uvSparWeb);
+                    hw.AxisBox(new Vector3(0f, 1.33f, 2.14f), new Vector3(0.58f, 0.36f, 0.026f), uvTiFlange);
+                    hw.CylinderBetween(new Vector3(-0.24f, 1.40f, 1.46f), new Vector3(-0.24f, 1.40f, 2.34f), 0.015f, 8, uvVulcanSteel);
+                    hw.CylinderBetween(new Vector3( 0.24f, 1.40f, 1.46f), new Vector3( 0.24f, 1.40f, 2.34f), 0.015f, 8, uvVulcanSteel);
                     break;
                 }
 
                 case "CenterFuselage":
                 {
-                    // Internal Cruciform Firewall Core (never covers outer walls so twin J79s remain exposed from top, side & belly)
-                    liner.AxisBox(new Vector3(0f, 0.68f, -0.62f), new Vector3(0.08f, 1.62f, 3.82f), uvBayPanel); // Vertical centerline keel web
-                    liner.AxisBox(new Vector3(0f, 0.56f, -0.62f), new Vector3(1.56f, 0.04f, 3.76f), uvBayPanel); // Horizontal mid-deck firewall
-                    liner.AxisBox(new Vector3(0f, -0.02f, -0.62f), new Vector3(0.52f, 0.04f, 3.76f), uvBayPanel); // Narrow inner keel above centerline pylon
-                    liner.AxisBox(new Vector3(0f, 0.66f, -2.52f), new Vector3(1.52f, 1.48f, 0.05f), uvBayPanel); // Aft station bulkhead
-                    liner.AxisBox(new Vector3(0f, 0.66f,  1.28f), new Vector3(1.52f, 1.48f, 0.05f), uvBayPanel); // Fwd station bulkhead
+                    // Internal Cruciform Firewall Core (stepped bulkheads conform to dorsal spine shoulder & Sparrow belly recesses!)
+                    liner.AxisBox(new Vector3(0f, 0.72f, -0.62f), new Vector3(0.08f, 1.48f, 3.82f), uvBayPanel); // Vertical centerline keel web (Y=-0.02..+1.46)
+                    liner.AxisBox(new Vector3(0f, 0.56f, -0.62f), new Vector3(1.52f, 0.04f, 3.76f), uvBayPanel); // Horizontal mid-deck firewall
+                    liner.AxisBox(new Vector3(0f, 0.02f, -0.62f), new Vector3(0.44f, 0.04f, 3.76f), uvBayPanel); // Narrow inner keel safely above Sparrow recesses
+                    // Stepped Aft station bulkhead (Z=-2.52): wide lower engine bay (|X|<=0.74, Y=-0.02..+1.04) + narrow upper dorsal spine (|X|<=0.42, Y=+0.80..+1.44)
+                    liner.AxisBox(new Vector3(0f, 0.51f, -2.52f), new Vector3(1.48f, 1.06f, 0.05f), uvBayPanel);
+                    liner.AxisBox(new Vector3(0f, 1.12f, -2.52f), new Vector3(0.84f, 0.64f, 0.05f), uvBayPanel);
+                    // Stepped Fwd station bulkhead (Z=+1.28): wide lower engine bay (|X|<=0.74, Y=-0.02..+1.04) + narrow upper dorsal spine (|X|<=0.42, Y=+0.80..+1.44)
+                    liner.AxisBox(new Vector3(0f, 0.51f,  1.28f), new Vector3(1.48f, 1.06f, 0.05f), uvBayPanel);
+                    liner.AxisBox(new Vector3(0f, 1.12f,  1.28f), new Vector3(0.84f, 0.64f, 0.05f), uvBayPanel);
 
-                    // 7 Transverse Fuselage C-Frames / Structural Formers (upper dorsal arch + mid-side ribs + lower nacelle cradle straps)
+                    // 7 Transverse Fuselage C-Frames / Structural Formers (strictly inside dorsal spine & belly contours)
                     float[] zs = { -2.25f, -1.65f, -1.05f, -0.45f, 0.15f, 0.72f, 1.18f };
                     for (int i = 0; i < zs.Length; i++)
                     {
-                        hw.AxisBox(new Vector3(0f, 1.18f, zs[i]), new Vector3(0.92f, 0.68f, 0.032f), uvSparWeb);
-                        hw.AxisBox(new Vector3(0f, 0.56f, zs[i]), new Vector3(1.62f, 0.055f, 0.032f), uvTiFlange);
+                        hw.AxisBox(new Vector3(0f, 1.13f, zs[i]), new Vector3(0.84f, 0.60f, 0.032f), uvSparWeb);
+                        hw.AxisBox(new Vector3(0f, 0.56f, zs[i]), new Vector3(1.56f, 0.055f, 0.032f), uvTiFlange);
                         for (int sx = -1; sx <= 1; sx += 2)
                         {
-                            hw.AxisBox(new Vector3(sx * 0.88f, 0.34f, zs[i]), new Vector3(0.32f, 0.66f, 0.028f), uvSparWeb);
-                            hw.AxisBox(new Vector3(sx * 0.50f, -0.14f, zs[i]), new Vector3(0.56f, 0.10f, 0.030f), uvTiFlange);
+                            hw.AxisBox(new Vector3(sx * 0.86f, 0.34f, zs[i]), new Vector3(0.28f, 0.64f, 0.028f), uvSparWeb);
+                            hw.AxisBox(new Vector3(sx * 0.62f, -0.02f, zs[i]), new Vector3(0.36f, 0.06f, 0.030f), uvTiFlange);
                         }
                     }
 
                     // 6 Longitudinal Longerons + Twin Full-Length J79-GE-17A 17-stage Compressor Barrels & Plumbing
                     for (int sx = -1; sx <= 1; sx += 2)
                     {
-                        hw.AxisBox(new Vector3(sx * 0.42f, 1.46f, -0.62f), new Vector3(0.034f, 0.034f, 3.72f), uvTiFlange);
-                        hw.AxisBox(new Vector3(sx * 0.84f, 0.58f, -0.62f), new Vector3(0.034f, 0.034f, 3.72f), uvTiFlange);
-                        hw.AxisBox(new Vector3(sx * 0.80f, 0.02f, -0.62f), new Vector3(0.032f, 0.032f, 3.72f), uvTiFlange);
+                        hw.AxisBox(new Vector3(sx * 0.40f, 1.42f, -0.62f), new Vector3(0.034f, 0.034f, 3.72f), uvTiFlange);
+                        hw.AxisBox(new Vector3(sx * 0.82f, 0.58f, -0.62f), new Vector3(0.034f, 0.034f, 3.72f), uvTiFlange);
+                        hw.AxisBox(new Vector3(sx * 0.78f, 0.02f, -0.62f), new Vector3(0.032f, 0.032f, 3.72f), uvTiFlange);
 
-                        float ex = sx * 0.48f;
-                        float ey = 0.22f;
-                        hw.Cylinder(new Vector3(ex, ey, -0.62f), 0.305f, 3.72f, 2, 20, uvJ79Cold);
+                        float ex = sx * 0.54f;
+                        float ey = 0.26f;
+                        hw.Cylinder(new Vector3(ex, ey, -0.62f), 0.295f, 3.72f, 2, 20, uvJ79Cold);
                         for (int r = 0; r < 9; r++)
-                            hw.Cylinder(new Vector3(ex, ey, -2.30f + r * 0.42f), 0.328f, 0.036f, 2, 20, uvTiFlange);
+                            hw.Cylinder(new Vector3(ex, ey, -2.30f + r * 0.42f), 0.312f, 0.036f, 2, 20, uvTiFlange);
 
                         // Accessory drive gearbox + 4 longitudinal bleed-air / fuel-manifold pipes around each barrel
-                        hw.AxisBox(new Vector3(ex, -0.12f, 0.15f), new Vector3(0.24f, 0.14f, 0.54f), uvAvionicsBay);
-                        hw.CylinderBetween(new Vector3(ex,            ey + 0.32f, -2.46f), new Vector3(ex,            ey + 0.32f, 1.22f), 0.018f, 8, uvSparWeb);
-                        hw.CylinderBetween(new Vector3(ex + sx * 0.32f, ey + 0.04f, -2.46f), new Vector3(ex + sx * 0.32f, ey + 0.04f, 1.22f), 0.020f, 8, uvTiFlange);
-                        hw.CylinderBetween(new Vector3(ex + sx * 0.24f, ey - 0.24f, -2.46f), new Vector3(ex + sx * 0.24f, ey - 0.24f, 1.22f), 0.017f, 8, uvVulcanSteel);
-                        hw.CylinderBetween(new Vector3(ex - sx * 0.22f, ey - 0.24f, -2.46f), new Vector3(ex - sx * 0.22f, ey - 0.24f, 1.22f), 0.015f, 8, uvSparWeb);
+                        hw.AxisBox(new Vector3(ex, -0.03f, 0.15f), new Vector3(0.22f, 0.10f, 0.54f), uvAvionicsBay);
+                        hw.CylinderBetween(new Vector3(ex,            ey + 0.30f, -2.46f), new Vector3(ex,            ey + 0.30f, 1.22f), 0.018f, 8, uvSparWeb);
+                        hw.CylinderBetween(new Vector3(ex + sx * 0.30f, ey + 0.04f, -2.46f), new Vector3(ex + sx * 0.30f, ey + 0.04f, 1.22f), 0.020f, 8, uvTiFlange);
+                        hw.CylinderBetween(new Vector3(ex + sx * 0.22f, ey - 0.22f, -2.46f), new Vector3(ex + sx * 0.22f, ey - 0.22f, 1.22f), 0.017f, 8, uvVulcanSteel);
+                        hw.CylinderBetween(new Vector3(ex - sx * 0.18f, ey - 0.21f, -2.46f), new Vector3(ex - sx * 0.18f, ey - 0.21f, 1.22f), 0.015f, 8, uvSparWeb);
                     }
 
                     // 3 Large Dorsal Fuel Cell Drums / Bladder Tanks (#2, #3, #4)
@@ -1026,15 +1030,15 @@ namespace F4PhantomMod
                     liner.AxisBox(new Vector3(s * 0.06f, 0.68f, -3.72f), new Vector3(0.08f, 1.56f, 2.20f), uvBayPanel);
                     // 2) Ventral heat-shield cradle floor directly below J79 (Y=[-0.15..-0.11], X=[0.04..0.94] — blocks AIM-7 & ground!)
                     liner.AxisBox(new Vector3(s * 0.49f, -0.13f, -3.72f), new Vector3(0.90f, 0.04f, 2.18f), uvBayPanel);
-                    // 3) Upper dorsal firewall deck (Y=0.66, X=[0.04..0.78]) & upper dorsal spine core (X=[0.06..0.44], Y=[0.68..1.42])
-                    liner.AxisBox(new Vector3(s * 0.41f, 0.66f, -3.72f), new Vector3(0.74f, 0.05f, 2.18f), uvBayPanel);
+                    // 3) Upper dorsal firewall deck (Y=0.64, X=[0.04..0.68], Z=[-4.68..-2.64]) & upper dorsal spine core (X=[0.06..0.44], Y=[0.68..1.42])
+                    liner.AxisBox(new Vector3(s * 0.36f, 0.64f, -3.66f), new Vector3(0.64f, 0.05f, 2.04f), uvBayPanel);
                     liner.AxisBox(new Vector3(s * 0.25f, 1.05f, -3.72f), new Vector3(0.38f, 0.74f, 2.16f), uvBayPanel);
                     // 4) Inner engine trough baffle behind J79 barrel
                     liner.AxisBox(new Vector3(s * 0.22f, 0.26f, -3.72f), new Vector3(0.28f, 0.76f, 2.16f), uvBayPanel);
                     // 5) Stepped forward (Z=-2.64) and aft (Z=-4.78) titanium station bulkheads conforming to hull taper
                     liner.AxisBox(new Vector3(s * 0.44f, 0.36f, -2.64f), new Vector3(0.78f, 0.96f, 0.05f), uvBayPanel);
                     liner.AxisBox(new Vector3(s * 0.24f, 1.04f, -2.64f), new Vector3(0.38f, 0.68f, 0.05f), uvBayPanel);
-                    liner.AxisBox(new Vector3(s * 0.44f, 0.32f, -4.78f), new Vector3(0.76f, 0.86f, 0.05f), uvBayPanel);
+                    liner.AxisBox(new Vector3(s * 0.38f, 0.24f, -4.78f), new Vector3(0.64f, 0.68f, 0.05f), uvBayPanel);
 
                     // Massive 3D J79-GE-17A Combustor, Turbine & Afterburner Barrel aligned flush with nozzle & exhaust interior
                     hw.Cylinder(new Vector3(ex, ey, -3.69f), 0.315f, 2.10f, 2, 22, uvJ79Hot);

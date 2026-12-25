@@ -6561,11 +6561,14 @@ namespace F4PhantomMod
             return false;
         }
 
+        private static bool CanCassetteBreakOnDamage => Plugin.CassetteBreakOnDamage == null || Plugin.CassetteBreakOnDamage.Value;
+
         public void NotifyDamageHit(UnitPart hitPart, float totalDamage, float weaponDamage, float impactDamage, bool isPilotHit = false, bool spawnImmune = false)
         {
             if (isDeckBroken || aircraft == null || aircraft.disabled) return;
             if (spawnImmune || Time.time - spawnTime < 0.9f) return;
             if (Plugin.EnableCassettePlayer != null && !Plugin.EnableCassettePlayer.Value) return;
+            if (!CanCassetteBreakOnDamage) return;
 
             bool nearCockpit = IsCockpitOrFrontPart(aircraft, hitPart, isPilotHit);
             float loss = 0f;
@@ -6681,6 +6684,7 @@ namespace F4PhantomMod
 
         public void TriggerShowcaseBroken()
         {
+            if (!CanCassetteBreakOnDamage) return;
             if (aircraft == null || isDeckBroken) return;
             sawPartDamagedOnHit = false;
             BreakDeck(playHudAndSfx: true);
@@ -6864,8 +6868,8 @@ namespace F4PhantomMod
             negGFlicker01 = Mathf.MoveTowards(negGFlicker01, targetNegG, dt * (targetNegG > negGFlicker01 ? 8.0f : 4.5f));
 
             // 2. 12V cockpit electrical bus brownout (combat shock, avionics wear, J79 compressor stall / fuel starvation)
-            float hitBrownout = cachedDamageCtrl != null ? Mathf.Clamp01(cachedDamageCtrl.HitBrownout01) : 0f;
-            float avDmg = cachedDamageCtrl != null ? Mathf.Clamp01(cachedDamageCtrl.AvionicsDamage01) : 0f;
+            float hitBrownout = (CanCassetteBreakOnDamage && cachedDamageCtrl != null) ? Mathf.Clamp01(cachedDamageCtrl.HitBrownout01) : 0f;
+            float avDmg = (CanCassetteBreakOnDamage && cachedDamageCtrl != null) ? Mathf.Clamp01(cachedDamageCtrl.AvionicsDamage01) : 0f;
             float chronicFlicker = avDmg > 0.28f
                 ? Mathf.Clamp01((avDmg - 0.28f) * 0.65f) * Mathf.Clamp01(0.35f + 0.65f * Mathf.Sin(Time.time * 7.3f) * Mathf.Cos(Time.time * 19.1f))
                 : 0f;
@@ -6935,6 +6939,11 @@ namespace F4PhantomMod
 
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+
+            if (!CanCassetteBreakOnDamage && (isDeckDamaged || isDeckBroken))
+            {
+                RepairDeck();
+            }
 
             if (!hasShuffledForLocalSpawn)
             {

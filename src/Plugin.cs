@@ -37,7 +37,7 @@ namespace F4PhantomMod
     {
         public const string PluginGuid = "com.user.f4phantom";
         public const string PluginName = "F-4E Phantom II Mod";
-        public const string PluginVersion = "1.4.9";
+        public const string PluginVersion = "1.5.0";
 
         public static ManualLogSource Log;
 
@@ -106,6 +106,7 @@ namespace F4PhantomMod
         public static ConfigEntry<bool> CassetteHeadsetFilter;
         public static ConfigEntry<bool> CassetteAutoDuckForWso;
         public static ConfigEntry<bool> CassetteShuffleOnSpawn;
+        public static ConfigEntry<bool> CassetteBreakOnDamage;
         public static ConfigEntry<string> CassetteMusicFolder;
         public static ConfigEntry<string> CassetteCustomArtPath;
         public static ConfigEntry<KeyCode> CassettePlayPauseKey;
@@ -488,6 +489,12 @@ namespace F4PhantomMod
                 true,
                 "Shuffle the cockpit cassette playlist into a fresh random order every time the F-4E spawns (avoiding repeating the previous spawn's starting track when 2+ tracks exist).");
 
+            CassetteBreakOnDamage = Config.Bind(
+                "Cockpit Cassette Player",
+                "CassetteBreakOnDamage",
+                true,
+                "Allow the cockpit cassette player to crack, jam, and break when the aircraft takes combat or hard impact damage. Disable to keep music playing uninterrupted when hit.");
+
             CassetteMusicFolder = Config.Bind(
                 "Cockpit Cassette Player",
                 "CassetteMusicFolder",
@@ -566,6 +573,7 @@ namespace F4PhantomMod
                     {
                         if (Encyclopedia.i != null)
                         {
+                            F4Loader.EnsureLateThirdPartyWeaponsSynced();
                             F4Loader.InjectF4IntoAllHangars(Encyclopedia.i);
                         }
                         foreach (var ab in UnityEngine.Object.FindObjectsByType<Airbase>(FindObjectsSortMode.None))
@@ -9177,8 +9185,8 @@ namespace F4PhantomMod
             // 6. AGM-48 (strictly excluded from F-4 Phantom)
             if (HasKw(m, "agm-48", "agm48", "agm_48", "agm1")) return true;
 
-            // 7. Multi-ARAD racks (e.g. 2x ARAD-116 / 2x ARAD-45 strictly excluded; single 1x ARAD only on Inner Wing Pylons)
-            if (m.ammo > 1 && IsAntiRadiationMissile(m)) return true;
+            // 7. Oversized multi-ARAD racks (>2x strictly excluded; 2x ARAD allowed on Inner Wing Pylons, 1x ARAD on Inner & Outer Wing Pylons)
+            if (m.ammo > 2 && IsAntiRadiationMissile(m)) return true;
 
             return false;
         }
@@ -9433,8 +9441,8 @@ namespace F4PhantomMod
                     return true;
             }
 
-            // Single 1x ARAD only on Inner Wing Pylons (strictly NO 2x ARAD racks)
-            if (IsAntiRadiationMissile(m) && m.ammo == 1)
+            // 1x and 2x ARAD racks on Inner Wing Pylons (up to 4x ARAD inboard)
+            if (IsAntiRadiationMissile(m) && m.ammo <= 2)
                 return true;
 
             if (IsTargetingPod(m) && m.ammo == 1)
@@ -9460,9 +9468,15 @@ namespace F4PhantomMod
             if (IsGpu5GunPodMount(m)) return false; // GPU-5/A 30mm gun pod is restricted strictly to Inner Wing Pylons
             float loadedMass = GetMountLoadedMass(m);
             if (loadedMass > 1750f) return false;
+
+            // Single 1x AGM-84 / SLAM-ER and single 1x AGM-88 HARM on Outer Wing Pylons (e.g. ErogeWeaponPack)
+            if (!IsNuclearStore(m) && m.ammo == 1 && loadedMass <= 1000f &&
+                HasKw(m, "agm-84", "agm84", "slam-er", "slam", "agm-88", "agm88", "harm"))
+                return true;
+
             if (!IsMountPhysicallyWithinLimits(m, maxThin: 1.05f, maxMid: 1.25f, maxLong: 5.20f, maxCrossSection: 1.05f, maxVolume: 3.60f))
                 return false;
-            if (IsNuclearStore(m) || IsAirToAirMissile(m) || IsCruiseMissile(m) || IsEcmPod(m) || IsAntiRadiationMissile(m) || IsAgm68Mount(m))
+            if (IsNuclearStore(m) || IsAirToAirMissile(m) || IsCruiseMissile(m) || IsEcmPod(m) || IsAgm68Mount(m))
                 return false;
 
             if (IsTacticalAGM(m) && m.ammo <= 3 && loadedMass <= 1450f)
@@ -9470,6 +9484,10 @@ namespace F4PhantomMod
                 if (m.ammo == 1 || (m.info == null || m.info.massPerRound <= 500f))
                     return true;
             }
+
+            // Single 1x ARAD on Outer Wing Pylons (strictly NO 2x ARAD racks outboard; gives 6x ARAD total with 2x inner)
+            if (IsAntiRadiationMissile(m) && m.ammo == 1 && loadedMass <= 1000f)
+                return true;
 
             if (IsTargetingPod(m) && m.ammo == 1 && loadedMass <= 600f)
                 return true;
@@ -9533,7 +9551,12 @@ namespace F4PhantomMod
             if (!string.IsNullOrEmpty(m.mountName)) score += 2000;
             string nm = m.name ?? "";
             if (!nm.Contains("(Clone)")) score += 1000;
-            if (!string.IsNullOrEmpty(m.jsonKey)) score += 500;
+            if (!string.IsNullOrEmpty(m.jsonKey))
+            {
+                score += 500;
+                if (m.jsonKey.IndexOf("_Rack_51_", StringComparison.OrdinalIgnoreCase) >= 0)
+                    score -= 400;
+            }
             if (m.ammo > 0) score += 100;
             return score;
         }
@@ -10491,7 +10514,7 @@ namespace F4PhantomMod
             "AAM2_single", "AAM2_double",
             "AAM4_single", "AAM4_double",
             "AGM_heavy_triple", "AGM_heavyx2", "AGM_heavy_double", "AGM_heavy_single", "AGM_scanner1_double_compact",
-            "ARM1_single",
+            "ARM1_single", "ARM1_double",
             "AShM1_single", "AShM2_single", "AShM2_double", "AShM3_single",
             "RocketPod1_triple", "Rocket2_4Pod", "Rocket2_4Podx3",
             "bomb_125_triple", "bomb_125_quad",
@@ -10789,6 +10812,24 @@ namespace F4PhantomMod
                 (2, new[] { "bomb_500_double", "bomb_500_single" }));
 
             // --- SEAD Variants ---
+            TryAddPreset("F-4G Wild Weasel V (APR-38 Jammer & 6x ARAD-116)", 0.88f,
+                (10, F4GJammerKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (0, null),
+                (2, new[] { "ARM1_double", "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (1, new[] { "ARM1_single" }));
+
+            TryAddPreset("Heavy Wild Weasel SEAD (6x ARAD-116)", 0.88f,
+                (5000, F4GunKeys),
+                (1, F4ScimitarKeys),
+                (1, F4ScimitarKeys),
+                (0, null),
+                (2, new[] { "ARM1_double", "ARM1_single" }),
+                (1, F4HeaterKeys),
+                (1, new[] { "ARM1_single" }));
+
             TryAddPreset("F-4G Wild Weasel V (APR-38 Jammer & 2x ARAD-116)", 0.88f,
                 (10, F4GJammerKeys),
                 (1, F4ScimitarKeys),
@@ -11158,9 +11199,44 @@ namespace F4PhantomMod
             Plugin.Log?.LogInfo($"[F4Phantom] Built {standardList.Count} standard loadouts (indexedCheck={requireIndexed}).");
         }
 
+        private static int lastSyncedEncyclopediaMountCount = -1;
+
+        public static void EnsureLateThirdPartyWeaponsSynced(WeaponManager targetWm = null)
+        {
+            var enc = Encyclopedia.i;
+            if (enc != null && enc.weaponMounts != null && enc.weaponMounts.Count != lastSyncedEncyclopediaMountCount)
+            {
+                SyncThirdPartyWeapons(enc);
+            }
+
+            if (targetWm == null || targetWm.hardpointSets == null || F4Definition == null || F4Definition.unitPrefab == null)
+                return;
+
+            var prefabWm = F4Definition.unitPrefab.GetComponentInChildren<WeaponManager>(true);
+            if (prefabWm == null || prefabWm.hardpointSets == null || object.ReferenceEquals(targetWm, prefabWm))
+                return;
+
+            int count = Math.Min(targetWm.hardpointSets.Length, prefabWm.hardpointSets.Length);
+            for (int i = 0; i < count; i++)
+            {
+                var srcSet = prefabWm.hardpointSets[i];
+                var dstSet = targetWm.hardpointSets[i];
+                if (srcSet?.weaponOptions == null || dstSet == null) continue;
+                if (dstSet.weaponOptions == null) dstSet.weaponOptions = new List<WeaponMount>();
+
+                for (int j = 0; j < srcSet.weaponOptions.Count; j++)
+                {
+                    var opt = srcSet.weaponOptions[j];
+                    if (opt == null || dstSet.weaponOptions.Contains(opt)) continue;
+                    dstSet.weaponOptions.Add(opt);
+                }
+            }
+        }
+
         public static void SyncThirdPartyWeapons(Encyclopedia enc)
         {
             if (F4Definition == null || F4Definition.unitPrefab == null) return;
+            lastSyncedEncyclopediaMountCount = enc?.weaponMounts?.Count ?? -1;
             SnapshotVanillaMountsOnce(enc);
             RefreshMountOwnershipIndex(enc);
             var wm = F4Definition.unitPrefab.GetComponentInChildren<WeaponManager>(true);
@@ -19481,6 +19557,7 @@ map_Kd F4E_Paintkit_Base.png
                 Aircraft ac = Traverse.Create(__instance).Field("aircraft").GetValue<Aircraft>();
                 if (ac == null || !F4Loader.IsF4Aircraft(ac)) return;
 
+                F4Loader.EnsureLateThirdPartyWeaponsSynced(ac.weaponManager);
                 if (hardpointSet != null && hardpointSet.weaponOptions != null)
                 {
                     F4Loader.SortWeaponOptions(hardpointSet);
@@ -19503,6 +19580,7 @@ map_Kd F4E_Paintkit_Base.png
                 if (ac == null || !F4Loader.IsF4Aircraft(ac)) return;
 
                 var wm = ac.weaponManager;
+                F4Loader.EnsureLateThirdPartyWeaponsSynced(wm);
                 if (wm != null && wm.hardpointSets != null)
                 {
                     foreach (var set in wm.hardpointSets)
@@ -19555,7 +19633,7 @@ map_Kd F4E_Paintkit_Base.png
                     WeaponMount wmMount = mounts[i].WeaponMount;
                     if (set == null || wmMount == null) continue;
 
-                    // Strip any legacy saved invalid stores per station rules (e.g. AGM-68/ARAD on Center/Outer, 2x ARAD, non-heater on Heater)
+                    // Strip any legacy saved invalid stores per station rules (e.g. AGM-68 on Center/Outer, ARAD on Center, 2x ARAD on Outer, non-heater on Heater)
                     if (set.name != null)
                     {
                         if (set.name.IndexOf("Heater", StringComparison.OrdinalIgnoreCase) >= 0 &&

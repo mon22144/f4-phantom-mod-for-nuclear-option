@@ -44,8 +44,6 @@ namespace F4PhantomMod
         private static Mesh CachedGaugeCracksAll;
         private static Mesh CachedWireLeftMesh;
         private static Mesh CachedWireRightMesh;
-        private static Mesh CachedDebrisS1Mesh;
-        private static Mesh CachedDebrisS2Mesh;
         private static Texture2D CachedDebrisPaletteTex;
         private static Texture2D CachedConcussionVignetteTex;
         private static Material CachedDebrisMat;
@@ -576,7 +574,7 @@ namespace F4PhantomMod
             }
         }
 
-        public static void GetOrBuildCockpitDebrisMeshes(out Mesh wireL, out Mesh wireR, out Mesh debris1, out Mesh debris2)
+        public static void GetOrBuildCockpitWireMeshes(out Mesh wireL, out Mesh wireR)
         {
             if (CachedWireLeftMesh == null)
             {
@@ -644,92 +642,8 @@ namespace F4PhantomMod
                 CachedWireRightMesh = mb.ToMesh("F4E_DanglingWires_Right");
             }
 
-            if (CachedDebrisS1Mesh == null)
-            {
-                var mb = new F4Loader.CockpitMeshBuilder();
-                Rect rMetal = DebrisBandUv(6);
-                Rect rRed   = DebrisBandUv(1);
-                Rect rWhite = DebrisBandUv(4);
-
-                // Bent anodized bezel trim strip sheared across left glare wing
-                mb.Box(
-                    new Vector3(-0.235f, 1.091f, 5.345f),
-                    new Vector3( 0.042f,  0.006f, -0.018f),
-                    new Vector3(-0.002f,  0.003f,  0.008f),
-                    new Vector3(-0.004f,  0.010f, -0.002f),
-                    rMetal);
-
-                // Twisted aluminum brace bracket lying on right glare coaming deck
-                mb.Box(
-                    new Vector3( 0.088f, 1.174f, 5.338f),
-                    new Vector3( 0.032f, -0.003f,  0.012f),
-                    new Vector3( 0.003f,  0.002f, -0.007f),
-                    new Vector3( 0.002f,  0.011f,  0.002f),
-                    rMetal);
-
-                // Detached toggle/switch cap + warning jewel lens resting near center crash roll
-                mb.CylinderBetween(
-                    new Vector3(-0.072f, 1.164f, 5.292f),
-                    new Vector3(-0.061f, 1.166f, 5.298f),
-                    0.0045f, 6, rWhite);
-                mb.Box(
-                    new Vector3(-0.035f, 1.170f, 5.318f),
-                    new Vector3( 0.009f,  0.001f,  0.004f),
-                    new Vector3(-0.004f,  0.001f,  0.009f),
-                    new Vector3( 0.000f,  0.004f,  0.000f),
-                    rRed);
-
-                CachedDebrisS1Mesh = mb.ToMesh("F4E_CockpitDebris_S1");
-            }
-
-            if (CachedDebrisS2Mesh == null)
-            {
-                var mb = new F4Loader.CockpitMeshBuilder();
-                Rect rGlass = DebrisBandUv(7);
-                Rect rMetal = DebrisBandUv(6);
-                Rect rYellow = DebrisBandUv(2);
-
-                void Shard(Vector3 a, Vector3 b, Vector3 c)
-                {
-                    Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-                    if (n.y < 0f) n = -n;
-                    Vector2 u0 = new Vector2(rGlass.x + 0.005f, 0.2f);
-                    Vector2 u1 = new Vector2(rGlass.xMax - 0.005f, 0.2f);
-                    Vector2 u2 = new Vector2(rGlass.center.x, 0.8f);
-                    mb.Tri(a, b, c, n, u0, u1, u2);
-                    Vector3 off = n * 0.0018f;
-                    mb.Tri(a - off, c - off, b - off, -n, u0, u2, u1);
-                }
-
-                // Scattered canopy/HUD/dial glass shards resting on glare deck & wings
-                Shard(new Vector3(-0.110f, 1.172f, 5.335f), new Vector3(-0.082f, 1.175f, 5.352f), new Vector3(-0.095f, 1.167f, 5.308f));
-                Shard(new Vector3(-0.020f, 1.176f, 5.360f), new Vector3( 0.015f, 1.181f, 5.382f), new Vector3( 0.002f, 1.169f, 5.330f));
-                Shard(new Vector3( 0.045f, 1.171f, 5.325f), new Vector3( 0.068f, 1.174f, 5.344f), new Vector3( 0.052f, 1.163f, 5.298f));
-                Shard(new Vector3(-0.268f, 1.074f, 5.328f), new Vector3(-0.242f, 1.080f, 5.348f), new Vector3(-0.262f, 1.069f, 5.302f));
-                Shard(new Vector3( 0.228f, 1.086f, 5.342f), new Vector3( 0.258f, 1.078f, 5.330f), new Vector3( 0.240f, 1.075f, 5.304f));
-                Shard(new Vector3( 0.285f, 1.070f, 5.358f), new Vector3( 0.308f, 1.065f, 5.340f), new Vector3( 0.292f, 1.062f, 5.318f));
-
-                // Sheared gauge bezel half-ring & yellow/black caution tag tab on right glare wing
-                mb.Box(
-                    new Vector3( 0.206f, 1.094f, 5.352f),
-                    new Vector3( 0.018f,  0.004f, -0.014f),
-                    new Vector3( 0.002f,  0.003f,  0.006f),
-                    new Vector3(-0.003f,  0.008f,  0.002f),
-                    rMetal);
-                mb.Box(
-                    new Vector3(-0.205f, 1.096f, 5.356f),
-                    new Vector3( 0.011f,  0.002f,  0.005f),
-                    new Vector3(-0.004f,  0.002f,  0.010f),
-                    new Vector3( 0.000f,  0.002f,  0.000f),
-                    rYellow);
-
-                CachedDebrisS2Mesh = mb.ToMesh("F4E_CockpitDebris_S2");
-            }
-
             wireL = CachedWireLeftMesh;
             wireR = CachedWireRightMesh;
-            debris1 = CachedDebrisS1Mesh;
-            debris2 = CachedDebrisS2Mesh;
         }
 
         internal static void InvalidateMirrorCharm(bool photoSourceChanged)
@@ -3298,20 +3212,10 @@ namespace F4PhantomMod
         private Transform wireRightPivot;
         private MeshRenderer wireLeftMr;
         private MeshRenderer wireRightMr;
-        private MeshRenderer debrisS1Mr;
-        private MeshRenderer debrisS2Mr;
         private Vector2 wireSwingL;
         private Vector2 wireVelL;
         private Vector2 wireSwingR;
         private Vector2 wireVelR;
-        private Vector3 debrisFloatPos1;
-        private Vector3 debrisFloatVel1;
-        private Vector3 debrisFloatEuler1;
-        private Vector3 debrisFloatAngVel1;
-        private Vector3 debrisFloatPos2;
-        private Vector3 debrisFloatVel2;
-        private Vector3 debrisFloatEuler2;
-        private Vector3 debrisFloatAngVel2;
 
         // Center-Mirror Swinging Dog Tags & Family Keepsake Photo Locket (True 3D Spherical Pendulum + G-Force Physics)
         private Transform mirrorCharmAnchor;
@@ -3641,8 +3545,8 @@ namespace F4PhantomMod
             gaugeCracksMr = CreateChildMesh(h, "F4E_GaugeCracks_All", gAll, gaugeCracksMat, layer);
             gaugeCracksMr.enabled = false;
 
-            // 7. Dangling Side-Arch Conduit Wire Harnesses & Twisted Glare-Deck Debris Shards
-            F4CockpitDamageAssets.GetOrBuildCockpitDebrisMeshes(out Mesh wL, out Mesh wR, out Mesh d1, out Mesh d2);
+            // 7. Dangling Side-Arch Conduit Wire Harnesses
+            F4CockpitDamageAssets.GetOrBuildCockpitWireMeshes(out Mesh wL, out Mesh wR);
             Material debrisMat = F4CockpitDamageAssets.GetSharedDebrisMaterial();
 
             GameObject wLGo = new GameObject("F4E_WirePivot_Left") { layer = layer };
@@ -3658,11 +3562,6 @@ namespace F4PhantomMod
             wireRightPivot = wRGo.transform;
             wireRightMr = CreateChildMesh(wireRightPivot, "F4E_DanglingWires_Right", wR, debrisMat, layer);
             wireRightMr.enabled = false;
-
-            debrisS1Mr = CreateChildMesh(h, "F4E_CockpitDebris_S1", d1, debrisMat, layer);
-            debrisS2Mr = CreateChildMesh(h, "F4E_CockpitDebris_S2", d2, debrisMat, layer);
-            debrisS1Mr.enabled = false;
-            debrisS2Mr.enabled = false;
 
             // 7B. Pilot Personal Keepsakes on Center Mirror Mount: USAF Dog Tag + Brass Family Photo Locket
             F4CockpitDamageAssets.GetOrCreateMirrorCharmAssets(
@@ -3962,22 +3861,8 @@ namespace F4PhantomMod
 
             if (wireLeftMr != null) wireLeftMr.enabled = false;
             if (wireRightMr != null) wireRightMr.enabled = false;
-            if (debrisS1Mr != null)
-            {
-                debrisS1Mr.enabled = false;
-                debrisS1Mr.transform.localPosition = Vector3.zero;
-                debrisS1Mr.transform.localRotation = Quaternion.identity;
-            }
-            if (debrisS2Mr != null)
-            {
-                debrisS2Mr.enabled = false;
-                debrisS2Mr.transform.localPosition = Vector3.zero;
-                debrisS2Mr.transform.localRotation = Quaternion.identity;
-            }
             wireSwingL = wireVelL = Vector2.zero;
             wireSwingR = wireVelR = Vector2.zero;
-            debrisFloatPos1 = debrisFloatVel1 = debrisFloatEuler1 = debrisFloatAngVel1 = Vector3.zero;
-            debrisFloatPos2 = debrisFloatVel2 = debrisFloatEuler2 = debrisFloatAngVel2 = Vector3.zero;
             if (wireLeftPivot != null) wireLeftPivot.localRotation = Quaternion.identity;
             if (wireRightPivot != null) wireRightPivot.localRotation = Quaternion.identity;
             charmVel3D1 = charmVel3D2 = Vector3.zero;
@@ -4926,17 +4811,12 @@ namespace F4PhantomMod
                 if (gaugeCracksMr.enabled != gShow) gaugeCracksMr.enabled = gShow;
             }
 
-            bool showDebris1 = !visualsHiddenForJettison && lvl >= 0.36f;
-            bool showDebris2 = !visualsHiddenForJettison && lvl >= 0.64f;
-            if (debrisS1Mr != null && debrisS1Mr.enabled != showDebris1) debrisS1Mr.enabled = showDebris1;
-            if (debrisS2Mr != null && debrisS2Mr.enabled != showDebris2) debrisS2Mr.enabled = showDebris2;
-
             bool showWireL = !visualsHiddenForJettison && lvl >= 0.40f;
             bool showWireR = !visualsHiddenForJettison && lvl >= 0.62f;
             if (wireLeftMr != null && wireLeftMr.enabled != showWireL) wireLeftMr.enabled = showWireL;
             if (wireRightMr != null && wireRightMr.enabled != showWireR) wireRightMr.enabled = showWireR;
 
-            if (!showWireL && !showWireR && !showDebris1 && !showDebris2) return;
+            if (!showWireL && !showWireR) return;
             if (GameplayUI.GameIsPaused || Time.timeScale < 0.05f) return;
 
             Transform vr = FindVisualRoot();
@@ -4984,101 +4864,6 @@ namespace F4PhantomMod
                 StepPendulum(wireLeftPivot, ref wireSwingL, ref wireVelL, targetRollL, targetPitchL, -8f, 62f, showWireL);
                 StepPendulum(wireRightPivot, ref wireSwingR, ref wireVelR, targetRollR, targetPitchR, -62f, 8f, showWireR);
             }
-
-            // 2. Loose Glare-Deck Debris Shards (bent bezel, broken switch caps, glass shards):
-            //    Stay seated on the glare coaming under positive G (subtle high-G/impact rattle),
-            //    and physically LIFT & FLOAT weightlessly inside the canopy during 0G / negative-G / inverted flight!
-            StepLooseDebrisFloat(debrisS1Mr, showDebris1, new Vector3(-0.04f, 1.15f, 5.33f), appG, stepDt, 1.00f, 0.3f,
-                ref debrisFloatPos1, ref debrisFloatVel1, ref debrisFloatEuler1, ref debrisFloatAngVel1);
-            StepLooseDebrisFloat(debrisS2Mr, showDebris2, new Vector3( 0.02f, 1.13f, 5.34f), appG, stepDt, 1.18f, 2.1f,
-                ref debrisFloatPos2, ref debrisFloatVel2, ref debrisFloatEuler2, ref debrisFloatAngVel2);
-        }
-
-        private void StepLooseDebrisFloat(
-            MeshRenderer mr, bool visible, Vector3 meshCentroid, Vector3 appG, float stepDt, float lightness, float phase,
-            ref Vector3 floatPos, ref Vector3 floatVel, ref Vector3 floatEuler, ref Vector3 floatAngVel)
-        {
-            if (!visible || mr == null)
-            {
-                floatPos = floatVel = floatEuler = floatAngVel = Vector3.zero;
-                if (mr != null)
-                {
-                    mr.transform.localPosition = Vector3.zero;
-                    mr.transform.localRotation = Quaternion.identity;
-                }
-                return;
-            }
-
-            bool lifted = floatPos.y > 0.0005f || appG.y > -0.14f;
-            if (!lifted)
-            {
-                // Resting on glare coaming under positive G — subtle micro-buzz during high-G buffet or combat hits
-                float gBuzz = Mathf.Clamp01(((-appG.y) - 3.6f) / 4.0f) * 0.0014f + HitBrownout01 * 0.0045f;
-                if (gBuzz > 0.0002f)
-                {
-                    float tt = Time.time * 41f + phase;
-                    mr.transform.localPosition = new Vector3(
-                        Mathf.Sin(tt * 1.13f) * gBuzz,
-                        Mathf.Abs(Mathf.Cos(tt * 1.47f)) * gBuzz * 0.8f,
-                        Mathf.Sin(tt * 0.89f) * gBuzz);
-                }
-                else if (mr.transform.localPosition != Vector3.zero)
-                {
-                    mr.transform.localPosition = Vector3.zero;
-                }
-                if (mr.transform.localRotation != Quaternion.identity)
-                    mr.transform.localRotation = Quaternion.identity;
-                return;
-            }
-
-            // Ballistic float inside cockpit volume (scaled gently so shards stay readable and inside canopy bubble)
-            Vector3 accel = appG * (2.6f * lightness);
-            if (Mathf.Abs(appG.y) < 0.25f)
-            {
-                // Tiny upward release nudge in true 0G so shards visibly detach from glare deck!
-                accel.y += 0.35f * lightness;
-            }
-            floatVel = (floatVel + accel * stepDt) * Mathf.Exp(-1.65f * stepDt);
-            floatPos += floatVel * stepDt;
-
-            // Slow tumbling while floating, settles flat when touching back down on the glare deck
-            Vector3 torque = new Vector3(
-                appG.z * 28f + Mathf.Sin(Time.time * 2.1f + phase) * 9f,
-                appG.x * 24f + Mathf.Cos(Time.time * 1.7f + phase) * 8f,
-                -appG.x * 32f);
-            floatAngVel = (floatAngVel + torque * stepDt) * Mathf.Exp(-1.8f * stepDt);
-            floatEuler += floatAngVel * stepDt;
-            floatEuler.x = Mathf.Clamp(floatEuler.x, -26f, 26f);
-            floatEuler.y = Mathf.Clamp(floatEuler.y, -24f, 24f);
-            floatEuler.z = Mathf.Clamp(floatEuler.z, -28f, 28f);
-
-            // Soft cockpit bounds: glare deck floor (y=0), canopy roof (y=0.14m), side rails (±0.048m), windscreen/pilot (-0.09..+0.025m)
-            if (floatPos.y <= 0f)
-            {
-                floatPos.y = 0f;
-                if (floatVel.y < -0.18f) floatVel.y = -floatVel.y * 0.22f;
-                else floatVel.y = 0f;
-                floatVel.x *= 0.65f;
-                floatVel.z *= 0.65f;
-                floatPos.x = Mathf.MoveTowards(floatPos.x, 0f, stepDt * 0.35f);
-                floatPos.z = Mathf.MoveTowards(floatPos.z, 0f, stepDt * 0.35f);
-                floatEuler = Vector3.MoveTowards(floatEuler, Vector3.zero, stepDt * 180f);
-                floatAngVel *= 0.5f;
-            }
-            else if (floatPos.y > 0.145f)
-            {
-                floatPos.y = 0.145f;
-                if (floatVel.y > 0f) floatVel.y *= -0.25f;
-            }
-            if (floatPos.x < -0.048f) { floatPos.x = -0.048f; if (floatVel.x < 0f) floatVel.x *= -0.25f; }
-            else if (floatPos.x > 0.048f) { floatPos.x = 0.048f; if (floatVel.x > 0f) floatVel.x *= -0.25f; }
-            if (floatPos.z < -0.090f) { floatPos.z = -0.090f; if (floatVel.z < 0f) floatVel.z *= -0.25f; }
-            else if (floatPos.z > 0.024f) { floatPos.z = 0.024f; if (floatVel.z > 0f) floatVel.z *= -0.25f; }
-
-            // Pivot-compensated local transform around glare-deck centroid so shards rotate cleanly in place!
-            Quaternion rot = Quaternion.Euler(floatEuler);
-            mr.transform.localRotation = rot;
-            mr.transform.localPosition = floatPos + meshCentroid - (rot * meshCentroid);
         }
 
         private void UpdatePilotHelmetDamage(bool isCockpit)
