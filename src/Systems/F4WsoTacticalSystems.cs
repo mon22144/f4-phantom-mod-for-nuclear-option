@@ -148,8 +148,16 @@ namespace F4PhantomMod
         {
             public Unit Emitter;
             public float LastSeenTime;
+            public float LastHardLockTime;
             public float PeakPower;
-            public bool HardLock;
+        }
+
+        private struct FiringRadarThreat
+        {
+            public Unit RadarUnit;
+            public float ShortestTti;
+            public bool IsSarh;
+            public bool IsGuidingRadar;
         }
 
         private F4WsoWeaselJamMode weaselJamMode = F4WsoWeaselJamMode.AutoAll;
@@ -163,14 +171,19 @@ namespace F4PhantomMod
         private readonly List<PersistentID> staleRwrEmitters = new List<PersistentID>();
         private float nextPruneRwrTime;
 
+        private readonly Dictionary<PersistentID, FiringRadarThreat> activeFiringRadars =
+            new Dictionary<PersistentID, FiringRadarThreat>();
+
         private Unit weaselTarget;
         private float weaselTargetHoldUntil;
         private float weaselLastActiveTime = -100f;
         private float weaselSpawnTime;
         private PersistentID weaselLastPilotLockId;
+        private PersistentID weaselLastFiringThreatId;
         private bool weaselCapRecharging;
         private bool weaselHasFiredSinceCharge;
         private bool weaselCurrentlyJamming;
+        private bool weaselJammingFiringThreat;
         private float weaselPilotOverrideUntil;
         private readonly HashSet<PersistentID> weaselBlindedCalledIds = new HashSet<PersistentID>();
         private readonly HashSet<PersistentID> weaselSeenCandidateIds = new HashSet<PersistentID>();
@@ -401,6 +414,7 @@ namespace F4PhantomMod
             {
                 if (wsoHoldingCm) ReleaseWsoCountermeasureHold();
                 weaselCurrentlyJamming = false;
+                weaselJammingFiringThreat = false;
                 weaselTarget = null;
                 labsArmed = false;
                 labsRippleInProgress = false;
@@ -432,6 +446,7 @@ namespace F4PhantomMod
             cmCurrentlyFiringEcm = false;
 
             weaselCurrentlyJamming = false;
+            weaselJammingFiringThreat = false;
             weaselTarget = null;
             weaselCapRecharging = false;
 
@@ -513,6 +528,7 @@ namespace F4PhantomMod
                     if (weaselJamMode == F4WsoWeaselJamMode.Off)
                     {
                         weaselCurrentlyJamming = false;
+                        weaselJammingFiringThreat = false;
                         weaselTarget = null;
                         weaselTargetHoldUntil = 0f;
                         weaselCapRecharging = false;
@@ -524,9 +540,9 @@ namespace F4PhantomMod
                         PlayAvionicClip(clipArm, 0.42f);
                         string modeDesc = weaselJamMode switch
                         {
-                            F4WsoWeaselJamMode.AutoAll => "AUTO — jamming locked targets & hostile radars!",
-                            F4WsoWeaselJamMode.SamOnly => "SAM ONLY — prioritizing surface & naval SAM radars!",
-                            F4WsoWeaselJamMode.LockOnly => "LOCK ONLY — jamming your locked target only.",
+                            F4WsoWeaselJamMode.AutoAll => "AUTO — prioritizing firing radars, locked targets & hostile emitters!",
+                            F4WsoWeaselJamMode.SamOnly => "SAM ONLY — prioritizing firing & active surface/naval SAM radars!",
+                            F4WsoWeaselJamMode.LockOnly => "LOCK ONLY — jamming your locked targets only.",
                             _ => "OFF"
                         };
                         NotifyWsoOrCaption("wso_jam_online", $"Wild Weasel EWO: {modeDesc}", "wso_jam_mode", 1.5f, forceCaption: true);
@@ -646,12 +662,13 @@ namespace F4PhantomMod
             if (aircraft != null && ev.emitter.NetworkHQ != aircraft.NetworkHQ)
             {
                 PersistentID pid = ev.emitter.persistentID;
+                bool isHardLockNow = ev.isTarget && ev.power >= 0.25f;
                 if (recentRwrEmitters.TryGetValue(pid, out RwrEmitterRecord rec))
                 {
                     rec.Emitter = ev.emitter;
                     rec.LastSeenTime = Time.time;
+                    if (isHardLockNow) rec.LastHardLockTime = Time.time;
                     rec.PeakPower = Mathf.Max(rec.PeakPower * 0.85f, ev.power);
-                    rec.HardLock = rec.HardLock || (ev.isTarget && ev.power >= 0.25f);
                     recentRwrEmitters[pid] = rec;
                 }
                 else
@@ -660,8 +677,8 @@ namespace F4PhantomMod
                     {
                         Emitter = ev.emitter,
                         LastSeenTime = Time.time,
-                        PeakPower = ev.power,
-                        HardLock = ev.isTarget && ev.power >= 0.25f
+                        LastHardLockTime = isHardLockNow ? Time.time : -100f,
+                        PeakPower = ev.power
                     };
                 }
             }
@@ -1317,14 +1334,16 @@ namespace F4PhantomMod
             if (samOnly && !isSurfaceAirDef) return false;
 
             // Exact match to JammingPod.FixedUpdate(): pod will not jam untracked units
-            if (aircraft.NetworkHQ == null || !aircraft.NetworkHQ.IsTargetBeingTracked(u))
+            if (aircraft.NetworkHQ == null ||
+                !aircraft.NetworkHQ.IsTargetBeingTracked(u) ||
+                !aircraft.NetworkHQ.TryGetKnownPosition(u, out GlobalPosition knownPos))
             {
                 rejectReason = WeaselRejectReason.NotTracked;
                 return false;
             }
 
-            // Strictly enforce pod's real min/max range AND rangeFalloff effective strength
-            Vector3 toUnit = u.GlobalPosition() - acPos;
+            // Strictly enforce pod's real min/max range AND rangeFalloff effective strength using HQ's known position
+            Vector3 toUnit = knownPos - acPos;
             dist = toUnit.magnitude;
             if (dist < minRange || dist > maxRange)
             {
@@ -1349,9 +1368,11 @@ namespace F4PhantomMod
             }
 
             // Exact match to JammingPod.FixedUpdate(): terrain/building Linecast blocks the beam
+            // Use HQ known position plus static antenna height offset above the unit origin
             Vector3 jamOrigin = podDirTr != null ? podDirTr.position : aircraft.transform.position;
             Transform scanTr = u.radar != null ? u.radar.GetScanPoint() : null;
-            Vector3 tgtScanPos = scanTr != null ? scanTr.position : u.transform.position;
+            Vector3 antennaOffset = scanTr != null ? (scanTr.position - u.transform.position) : Vector3.zero;
+            Vector3 tgtScanPos = knownPos.ToLocalPosition() + antennaOffset;
             if (Physics.Linecast(jamOrigin, tgtScanPos, PhysicsLayers.StaticsMask))
             {
                 rejectReason = WeaselRejectReason.NoLos;
@@ -1362,6 +1383,147 @@ namespace F4PhantomMod
             return true;
         }
 
+        private void RecordFiringRadarThreat(Unit radarUnit, float tti, bool isSarh, bool isGuidingRadar)
+        {
+            if (radarUnit == null || radarUnit.disabled || radarUnit == aircraft) return;
+            if (aircraft != null && aircraft.NetworkHQ != null && radarUnit.NetworkHQ == aircraft.NetworkHQ) return;
+            if (!(radarUnit.HasRadarEmission() || radarUnit.radar is Radar)) return;
+
+            PersistentID pid = radarUnit.persistentID;
+            if (activeFiringRadars.TryGetValue(pid, out FiringRadarThreat existing))
+            {
+                existing.RadarUnit = radarUnit;
+                if (tti < existing.ShortestTti) existing.ShortestTti = tti;
+                existing.IsSarh = existing.IsSarh || isSarh;
+                existing.IsGuidingRadar = existing.IsGuidingRadar || isGuidingRadar;
+                activeFiringRadars[pid] = existing;
+            }
+            else
+            {
+                activeFiringRadars[pid] = new FiringRadarThreat
+                {
+                    RadarUnit = radarUnit,
+                    ShortestTti = tti,
+                    IsSarh = isSarh,
+                    IsGuidingRadar = isGuidingRadar
+                };
+            }
+        }
+
+        private void CollectFiringMissileRadars(GlobalPosition acPos)
+        {
+            activeFiringRadars.Clear();
+            if (aircraft == null) return;
+
+            if (missileWarning == null)
+            {
+                missileWarning = aircraft.GetMissileWarningSystem() ?? aircraft.GetComponent<MissileWarning>();
+            }
+            MissileWarning mw = missileWarning;
+            if (mw == null || mw.knownMissiles == null || mw.knownMissiles.Count == 0) return;
+
+            Vector3 acVel = aircraft.rb != null ? aircraft.rb.linearVelocity : Vector3.zero;
+            float now = Time.time;
+
+            for (int i = 0; i < mw.knownMissiles.Count; i++)
+            {
+                Missile ms = mw.knownMissiles[i];
+                if (ms == null || ms.disabled || ms.targetID != aircraft.persistentID) continue;
+
+                try
+                {
+                    if (ms.MissedTarget()) continue;
+                }
+                catch { }
+
+                Vector3 rel = ms.GlobalPosition() - acPos;
+                float dist = rel.magnitude;
+                if (dist < 1f) continue;
+
+                Vector3 msVel = ms.rb != null ? ms.rb.linearVelocity : Vector3.zero;
+                float closingSpeed = Vector3.Dot(msVel - acVel, -rel / dist);
+                if (closingSpeed < 35f) continue;
+
+                string seeker = string.Empty;
+                try { seeker = ms.GetSeekerType(); } catch { }
+
+                bool isSarh = string.Equals(seeker, "SARH", StringComparison.OrdinalIgnoreCase);
+                bool isArh = string.Equals(seeker, "ARH", StringComparison.OrdinalIgnoreCase);
+                if (!isSarh && !isArh) continue;
+
+                float tti = dist / Mathf.Max(closingSpeed, 80f);
+                bool matchedRadar = false;
+
+                // 1. Primary: exact illuminating/guiding radar assigned to the missile (e.g., Stratolance radar truck)
+                Unit guidingUnit = ms.radar != null ? ms.radar.GetAttachedUnit() : null;
+                if (guidingUnit != null && !guidingUnit.disabled && (guidingUnit.HasRadarEmission() || guidingUnit.radar is Radar))
+                {
+                    RecordFiringRadarThreat(guidingUnit, tti, isSarh, isGuidingRadar: true);
+                    matchedRadar = true;
+                }
+
+                // 2. Secondary: launching unit if it carries a radar (integrated SAM like Boltstrike, warships, fighters)
+                Unit ownerUnit = ms.owner;
+                if (ownerUnit == null && ms.ownerID.IsValid)
+                {
+                    UnitRegistry.TryGetUnit(ms.ownerID, out ownerUnit);
+                }
+                if (ownerUnit != null && !ownerUnit.disabled && (ownerUnit.HasRadarEmission() || ownerUnit.radar is Radar))
+                {
+                    RecordFiringRadarThreat(ownerUnit, tti, isSarh, isGuidingRadar: isSarh && !matchedRadar);
+                    matchedRadar = true;
+                }
+
+                // 3. Fallback for split-vehicle SAM batteries (e.g., Stratolance launcher before RpcAssignRadar arrives):
+                // match the closest active hard-locking RWR emitter near the launcher/evasion origin using our own RWR + HQ track
+                if (!matchedRadar && recentRwrEmitters.Count > 0 && aircraft.NetworkHQ != null)
+                {
+                    bool hasOrigin = false;
+                    GlobalPosition originPos = default;
+                    if (isSarh)
+                    {
+                        try
+                        {
+                            originPos = ms.GetEvasionPoint();
+                            hasOrigin = true;
+                        }
+                        catch { }
+                    }
+                    if (!hasOrigin && ownerUnit != null && aircraft.NetworkHQ.TryGetKnownPosition(ownerUnit, out GlobalPosition ownerKnown))
+                    {
+                        originPos = ownerKnown;
+                        hasOrigin = true;
+                    }
+
+                    if (hasOrigin)
+                    {
+                        Unit closestRwr = null;
+                        float closestSq = 2500f * 2500f;
+                        foreach (var kv in recentRwrEmitters)
+                        {
+                            RwrEmitterRecord rec = kv.Value;
+                            if (now - rec.LastHardLockTime > 3.0f) continue;
+                            Unit emitter = rec.Emitter;
+                            if (emitter == null || emitter.disabled) continue;
+                            if (!aircraft.NetworkHQ.TryGetKnownPosition(emitter, out GlobalPosition emitterKnown)) continue;
+
+                            float sq = (emitterKnown - originPos).sqrMagnitude;
+                            if (sq < closestSq)
+                            {
+                                closestSq = sq;
+                                closestRwr = emitter;
+                            }
+                        }
+
+                        if (closestRwr != null)
+                        {
+                            RecordFiringRadarThreat(closestRwr, tti, isSarh, isGuidingRadar: isSarh);
+                        }
+                    }
+                }
+            }
+        }
+
         private Unit SelectWeaselJamTarget(
             float minRange,
             float maxRange,
@@ -1369,9 +1531,13 @@ namespace F4PhantomMod
             AnimationCurve falloff,
             Transform podDirTr,
             out bool fromPilotLock,
+            out bool fromFiringThreat,
+            out bool firingThreatIsSarh,
             out WeaselRejectReason lockedRejectReason)
         {
             fromPilotLock = false;
+            fromFiringThreat = false;
+            firingThreatIsSarh = false;
             lockedRejectReason = WeaselRejectReason.None;
             if (aircraft == null) return null;
 
@@ -1380,37 +1546,104 @@ namespace F4PhantomMod
             GlobalPosition acPos = aircraft.GlobalPosition();
 
             weaselSeenCandidateIds.Clear();
+            CollectFiringMissileRadars(acPos);
 
             Unit bestUnit = null;
             float bestScore = float.MinValue;
             bool bestFromLock = false;
+            bool bestFromFiring = false;
+            bool bestFiringSarh = false;
 
-            // 1. Pilot's locked targets (highest priority — Bear always supports the pilot's designated threat when in range & LOS)
-            if (aircraft.weaponManager != null)
+            List<Unit> locked = aircraft.weaponManager != null ? aircraft.weaponManager.GetTargetList() : null;
+
+            // 0. HIGHEST PRIORITY (in AUTO & SAM modes): Enemy radars actively firing/guiding a missile at our Phantom!
+            // Immediately preempts both hold timers AND non-firing pilot-locked targets so the pilot never has to
+            // untarget their ground/strike targets to have Bear defend against a launching SAM or fighter.
+            if (!lockOnly && activeFiringRadars.Count > 0)
             {
-                List<Unit> locked = aircraft.weaponManager.GetTargetList();
-                if (locked != null)
+                foreach (var kv in activeFiringRadars)
                 {
-                    for (int i = 0; i < locked.Count; i++)
-                    {
-                        Unit u = locked[i];
-                        if (u == null) continue;
-                        if (!IsHostileRadarCandidate(u, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out bool isSurfSam, out float dist, out WeaselRejectReason rr))
-                        {
-                            if (lockedRejectReason == WeaselRejectReason.None && (rr == WeaselRejectReason.OutOfRange || rr == WeaselRejectReason.NoLos || rr == WeaselRejectReason.OutOfCone))
-                                lockedRejectReason = rr;
-                            continue;
-                        }
+                    FiringRadarThreat threat = kv.Value;
+                    Unit u = threat.RadarUnit;
+                    if (u == null || weaselSeenCandidateIds.Contains(u.persistentID)) continue;
 
-                        weaselSeenCandidateIds.Add(u.persistentID);
-                        float score = 5000f + (isSurfSam ? 400f : 0f) - dist * 0.025f;
-                        if (u == weaselTarget) score += 650f;
-                        if (score > bestScore)
+                    if (!IsHostileRadarCandidate(u, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out bool isSurfSam, out float dist, out WeaselRejectReason rr))
+                    {
+                        if (lockedRejectReason == WeaselRejectReason.None &&
+                            (rr == WeaselRejectReason.OutOfRange || rr == WeaselRejectReason.NoLos || rr == WeaselRejectReason.OutOfCone))
                         {
-                            bestScore = score;
-                            bestUnit = u;
-                            bestFromLock = true;
+                            lockedRejectReason = rr;
                         }
+                        continue;
+                    }
+
+                    weaselSeenCandidateIds.Add(u.persistentID);
+                    bool blinded = IsTargetRadarBlinded(u);
+                    bool pilotAlsoLocked = locked != null && locked.Contains(u);
+
+                    // Unblinded firing radars outrank already-blinded ones so Bear juggles multiple firing SAMs,
+                    // while staying on a single firing radar until its inbound missile is defeated.
+                    float score = 9000f;
+                    if (!blinded) score += 1600f;
+                    if (threat.IsSarh) score += 900f;
+                    if (threat.IsGuidingRadar) score += 350f;
+                    if (isSurfSam) score += 300f;
+                    if (pilotAlsoLocked) score += 250f;
+                    if (u == weaselTarget && !blinded) score += 280f;
+                    score -= Mathf.Clamp(threat.ShortestTti, 0f, 40f) * 35f;
+                    score -= dist * 0.015f;
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestUnit = u;
+                        bestFromLock = pilotAlsoLocked;
+                        bestFromFiring = true;
+                        bestFiringSarh = threat.IsSarh;
+                    }
+                }
+
+                if (bestUnit != null)
+                {
+                    fromPilotLock = bestFromLock;
+                    fromFiringThreat = true;
+                    firingThreatIsSarh = bestFiringSarh;
+                    return bestUnit;
+                }
+            }
+
+            // 1. Pilot's locked targets (supports the pilot's designated radar threat when no active missile shooter preempts;
+            // in LOCK ONLY mode, still prioritizes whichever locked radar is actively shooting a missile at us)
+            if (locked != null)
+            {
+                for (int i = 0; i < locked.Count; i++)
+                {
+                    Unit u = locked[i];
+                    if (u == null || weaselSeenCandidateIds.Contains(u.persistentID)) continue;
+                    if (!IsHostileRadarCandidate(u, acPos, minRange, maxRange, maxAlignDeg, falloff, podDirTr, samOnly, out bool isSurfSam, out float dist, out WeaselRejectReason rr))
+                    {
+                        if (lockedRejectReason == WeaselRejectReason.None && (rr == WeaselRejectReason.OutOfRange || rr == WeaselRejectReason.NoLos || rr == WeaselRejectReason.OutOfCone))
+                            lockedRejectReason = rr;
+                        continue;
+                    }
+
+                    weaselSeenCandidateIds.Add(u.persistentID);
+                    bool isFiringLocked = activeFiringRadars.TryGetValue(u.persistentID, out FiringRadarThreat lockedThreat);
+                    bool blinded = IsTargetRadarBlinded(u);
+
+                    float score = 5000f + (isSurfSam ? 400f : 0f) - dist * 0.025f;
+                    if (isFiringLocked)
+                    {
+                        score += 4000f + (lockedThreat.IsSarh ? 900f : 0f) + (!blinded ? 1200f : 0f) - Mathf.Clamp(lockedThreat.ShortestTti, 0f, 40f) * 35f;
+                    }
+                    if (u == weaselTarget && (!isFiringLocked || !blinded)) score += 650f;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestUnit = u;
+                        bestFromLock = true;
+                        bestFromFiring = isFiringLocked;
+                        bestFiringSarh = isFiringLocked && lockedThreat.IsSarh;
                     }
                 }
             }
@@ -1418,6 +1651,8 @@ namespace F4PhantomMod
             if (lockOnly || bestFromLock)
             {
                 fromPilotLock = bestFromLock;
+                fromFiringThreat = bestFromFiring;
+                firingThreatIsSarh = bestFiringSarh;
                 return bestUnit;
             }
 
@@ -1430,7 +1665,7 @@ namespace F4PhantomMod
             bool currentIsHardLocking = false;
             if (weaselTarget != null && recentRwrEmitters.TryGetValue(weaselTarget.persistentID, out RwrEmitterRecord curRec))
             {
-                currentIsHardLocking = curRec.HardLock && (now - curRec.LastSeenTime <= 2.6f);
+                currentIsHardLocking = (now - curRec.LastHardLockTime) <= 2.6f;
             }
 
             foreach (var kv in recentRwrEmitters)
@@ -1443,7 +1678,7 @@ namespace F4PhantomMod
                     continue;
 
                 weaselSeenCandidateIds.Add(u.persistentID);
-                bool activeHardLock = rec.HardLock && (now - rec.LastSeenTime <= 2.6f);
+                bool activeHardLock = (now - rec.LastHardLockTime) <= 2.6f;
                 // While holding a committed target, only allow an unblinded active SAM hard-lock to preempt early
                 if (holdCurrent && u != weaselTarget && !(activeHardLock && isSurfSam && !currentIsHardLocking && !IsTargetRadarBlinded(u)))
                     continue;
@@ -1502,6 +1737,7 @@ namespace F4PhantomMod
         private void UpdateWeaselOffensiveJammer(bool wsoOnboard)
         {
             weaselCurrentlyJamming = false;
+            weaselJammingFiringThreat = false;
 
             if (Time.time >= nextWeaselStationScanTime || (weaselHasChinJammer && (weaselJamStation == null || weaselJamPod == null)))
             {
@@ -1607,12 +1843,22 @@ namespace F4PhantomMod
 
             GetWeaselPodLimits(out float minRange, out float maxRange, out float maxAlignDeg, out AnimationCurve falloff, out Transform podDirTr);
 
-            Unit candidate = SelectWeaselJamTarget(minRange, maxRange, maxAlignDeg, falloff, podDirTr, out bool fromPilotLock, out WeaselRejectReason lockedReject);
+            Unit candidate = SelectWeaselJamTarget(
+                minRange,
+                maxRange,
+                maxAlignDeg,
+                falloff,
+                podDirTr,
+                out bool fromPilotLock,
+                out bool fromFiringThreat,
+                out bool firingThreatIsSarh,
+                out WeaselRejectReason lockedReject);
             float charge01 = powerSupply != null ? Mathf.Clamp01(powerSupply.GetCharge()) : 1f;
 
             if (candidate == null)
             {
                 weaselTarget = null;
+                weaselLastFiringThreatId = default;
                 if (weaselCapRecharging && charge01 >= 0.50f)
                 {
                     weaselCapRecharging = false;
@@ -1641,8 +1887,13 @@ namespace F4PhantomMod
             }
 
             WsoMood mood = GetCurrentWsoMood();
-            float capFloor = mood == WsoMood.Wounded ? 0.26f : 0.18f;
-            float capResume = mood == WsoMood.Wounded ? 0.54f : 0.46f;
+            // Emergency capacitor thresholds when defending against an active missile-firing radar
+            float capFloor = fromFiringThreat
+                ? (mood == WsoMood.Wounded ? 0.14f : 0.08f)
+                : (mood == WsoMood.Wounded ? 0.26f : 0.18f);
+            float capResume = fromFiringThreat
+                ? (mood == WsoMood.Wounded ? 0.32f : 0.24f)
+                : (mood == WsoMood.Wounded ? 0.54f : 0.46f);
 
             if (weaselCapRecharging)
             {
@@ -1704,6 +1955,7 @@ namespace F4PhantomMod
             }
 
             weaselCurrentlyJamming = true;
+            weaselJammingFiringThreat = fromFiringThreat;
             string shortTgt = FormatWeaselTargetShort(candidate);
             bool blindedNow = IsTargetRadarBlinded(candidate);
             if (blindedNow)
@@ -1717,12 +1969,34 @@ namespace F4PhantomMod
             }
             else
             {
-                weaselHudStateText = $"JAM {shortTgt}";
-                weaselHudStateColor = new Color(0.32f, 0.92f, 1.00f, 1f);
+                weaselBlindedCalledIds.Remove(candidate.persistentID);
+                if (fromFiringThreat)
+                {
+                    weaselHudStateText = $"DEF {shortTgt}";
+                    weaselHudStateColor = new Color(1.00f, 0.74f, 0.28f, 1f);
+                }
+                else
+                {
+                    weaselHudStateText = $"JAM {shortTgt}";
+                    weaselHudStateColor = new Color(0.32f, 0.92f, 1.00f, 1f);
+                }
             }
 
-            if (fromPilotLock)
+            if (fromFiringThreat)
             {
+                weaselLastPilotLockId = default;
+                if (candidate.persistentID != weaselLastFiringThreatId)
+                {
+                    weaselLastFiringThreatId = candidate.persistentID;
+                    string launchCap = firingThreatIsSarh
+                        ? $"Missile launch — jamming guiding {shortTgt} radar!"
+                        : $"Missile launch — jamming firing {shortTgt} radar!";
+                    NotifyWsoOrCaption("wso_jam_engaging", launchCap, "wso_jam_def_launch", 8.0f, interrupt: true);
+                }
+            }
+            else if (fromPilotLock)
+            {
+                weaselLastFiringThreatId = default;
                 if (candidate.persistentID != weaselLastPilotLockId)
                 {
                     weaselLastPilotLockId = candidate.persistentID;
@@ -1731,6 +2005,7 @@ namespace F4PhantomMod
             }
             else
             {
+                weaselLastFiringThreatId = default;
                 weaselLastPilotLockId = default;
                 if (startingFromIdle)
                 {
@@ -2449,7 +2724,7 @@ namespace F4PhantomMod
                     ? new Color(0.85f, 0.25f, 0.25f, 0.50f)
                     : new Color(0.68f, 0.74f, 0.70f, 0.36f);
             }
-            else if (cmCurrentlyFiringFlare)
+            else if (cmCurrentlyFiringFlare || weaselJammingFiringThreat)
             {
                 borderCol = new Color(1.00f, 0.65f, 0.22f, 0.85f);
             }
@@ -2508,7 +2783,7 @@ namespace F4PhantomMod
                 string ewBadge = !wsoOnboard ? "OFFLINE" : FormatWeaselModeShort(weaselJamMode);
                 string ewHex = !wsoOnboard
                     ? (IsWsoKIA() ? "#FF5A5A" : "#FFB454")
-                    : (weaselJamMode == F4WsoWeaselJamMode.Off ? "#8A9990" : (weaselCurrentlyJamming ? "#52EBFF" : "#7CFFA8"));
+                    : (weaselJamMode == F4WsoWeaselJamMode.Off ? "#8A9990" : (weaselJammingFiringThreat ? "#FFBD47" : (weaselCurrentlyJamming ? "#52EBFF" : "#7CFFA8")));
                 string rightHex = "#" + ColorUtility.ToHtmlStringRGB(weaselHudStateColor);
 
                 GUI.color = Color.white;

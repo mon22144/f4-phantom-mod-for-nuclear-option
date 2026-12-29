@@ -37,7 +37,7 @@ namespace F4PhantomMod
     {
         public const string PluginGuid = "com.user.f4phantom";
         public const string PluginName = "F-4E Phantom II Mod";
-        public const string PluginVersion = "1.5.0";
+        public const string PluginVersion = "1.5.1";
 
         public static ManualLogSource Log;
 
@@ -12275,6 +12275,7 @@ namespace F4PhantomMod
         private static Dictionary<string, Mesh> SlicedZoneMeshes;
         private static Mesh SpoilerLeftTopMesh, SpoilerLeftUnderMesh, SpoilerLeftWellMesh;
         private static Mesh SpoilerRightTopMesh, SpoilerRightUnderMesh, SpoilerRightWellMesh;
+        private static Mesh AirbrakeLeftMesh, AirbrakeRightMesh;
         private static Mesh TailhookExtractedMesh;
         private static Mesh PylonCenterlineMesh;
         private static Mesh PylonInnerLeftMesh, PylonInnerRightMesh;
@@ -12285,9 +12286,40 @@ namespace F4PhantomMod
         private static Material F4SpoilerBayRedMat;
         public static readonly Vector3 PivSpoilerL = new Vector3(-3.36352f, 0.06305f, -2.53479f);
         public static readonly Vector3 PivSpoilerR = new Vector3( 3.36352f, 0.06305f, -2.53479f);
+        // Real F-4E swept under-wing speedbrake gooseneck hinge pivots & 20.5°-swept axes (audited directly from f4e_phantom.obj)
+        public static readonly Vector3 PivAirbrakeL  = new Vector3(-2.16125f, -0.11940f, -1.47600f);
+        public static readonly Vector3 PivAirbrakeR  = new Vector3( 2.16125f, -0.11940f, -1.47600f);
+        public static readonly Vector3 AxisAirbrakeL = new Vector3( 0.933361f, -0.083878f,  0.349002f);
+        public static readonly Vector3 AxisAirbrakeR = new Vector3( 0.933361f,  0.083878f, -0.349002f);
         public static readonly Vector3 PivTailhook = new Vector3( 0.00000f, -0.13700f, -5.08700f);
         public static readonly Vector3 PivCanopyFront = new Vector3(0.0f, 1.48f, 4.12f);
         public static readonly Vector3 PivCanopyRear  = new Vector3(0.0f, 1.58f, 2.66f);
+
+        private static bool IsLeftAirbrakeDoorTri(int triIdx) =>
+            triIdx == 16 ||
+            (triIdx >= 424 && triIdx <= 461) ||
+            (triIdx >= 1589 && triIdx <= 1598) ||
+            (triIdx >= 5813 && triIdx <= 5883);
+
+        private static bool IsRightAirbrakeDoorTri(int triIdx) =>
+            triIdx == 17 ||
+            (triIdx >= 462 && triIdx <= 499) ||
+            (triIdx >= 1599 && triIdx <= 1634) ||
+            (triIdx >= 5884 && triIdx <= 5928);
+
+        private static bool IsLeftAirbrakeActuatorOmitTri(int triIdx) =>
+            (triIdx >= 172 && triIdx <= 231) ||
+            (triIdx >= 1420 && triIdx <= 1443) ||
+            (triIdx >= 5298 && triIdx <= 5437) ||
+            (triIdx >= 11805 && triIdx <= 11856) ||
+            (triIdx >= 15613 && triIdx <= 15684);
+
+        private static bool IsRightAirbrakeActuatorOmitTri(int triIdx) =>
+            (triIdx >= 232 && triIdx <= 291) ||
+            (triIdx >= 1444 && triIdx <= 1471) ||
+            (triIdx >= 5438 && triIdx <= 5573) ||
+            (triIdx >= 11857 && triIdx <= 11908) ||
+            (triIdx >= 15757 && triIdx <= 15828);
 
         private static bool IsFrontCanopyFrameTri(int triIdx) =>
             (triIdx >= 22777 && triIdx <= 22797) ||
@@ -12655,8 +12687,6 @@ map_Kd F4E_Paintkit_Base.png
                     ("f4e_aileron_r.obj",           "F4E_Aileron_R",         new Vector3( 3.33f,  0.005f, -2.905f),false),
                     ("f4e_flap_l.obj",              "F4E_Flap_L",            new Vector3(-1.97f, -0.015f, -2.46f), false),
                     ("f4e_flap_r.obj",              "F4E_Flap_R",            new Vector3( 1.97f, -0.015f, -2.46f), false),
-                    ("f4e_airbrake_l.obj",          "F4E_Airbrake_L",        new Vector3(-2.39f, -0.085f, -1.52f), false),
-                    ("f4e_airbrake_r.obj",          "F4E_Airbrake_R",        new Vector3( 2.39f, -0.085f, -1.52f), false),
                     ("f4e_nose_fuselage_door.obj",  "F4E_GearDoor_NoseFwd",  Vector3.zero,                         false),
                     ("f4e_nose_side_closed.obj",    "F4E_GearDoor_NoseSide", Vector3.zero,                         false),
                     ("f4e_main_aux_closed_l.obj",   "F4E_GearDoor_Aux_L",    Vector3.zero,                         false),
@@ -13080,7 +13110,7 @@ map_Kd F4E_Paintkit_Base.png
                     matName.StartsWith("F4E_J79_") || matName.StartsWith("F4E_PaveSpike_") ||
                     matName.StartsWith("F4E_Suu23_") || matName.StartsWith("F4E_Gpu5_") || matName.StartsWith("F4E_Napalm_") ||
                     matName.StartsWith("F4E_FuelDump_") || matName.StartsWith("F4E_Lighting_") ||
-                    matName.StartsWith("F4E_StallVfx_") ||
+                    matName.StartsWith("F4E_StallVfx_") || matName.StartsWith("F4E_Airbrake_") ||
                     matName.Contains("LinerFlaps") || matName.Contains("InconelHardware") ||
                     matName.Contains("CompressorMetal") || matName.Contains("MirrorCharm") || matName.Contains("MirrorMat") ||
                     matName.Contains("DmgMat") || matName.Contains("DebrisMat") || matName.Contains("BloodMat") ||
@@ -13771,6 +13801,8 @@ map_Kd F4E_Paintkit_Base.png
             var spRTopTris   = new List<int>(64);
             var spRUnderTris = new List<int>(64);
             var spRWellTris  = new List<int>(64);
+            var abLDoorTris  = new List<int>(120 * 3);
+            var abRDoorTris  = new List<int>(120 * 3);
             var tailhookTris = new List<int>(172 * 3);
             var canopyFrontFrameTris = new List<int>(42 * 3);
             var canopyRearFrameTris  = new List<int>(98 * 3);
@@ -13947,6 +13979,12 @@ map_Kd F4E_Paintkit_Base.png
                 if (IsRightSpoilerUnderTri(triIdx)){ spRUnderTris.Add(i0); spRUnderTris.Add(i1); spRUnderTris.Add(i2); continue; }
                 if (IsRightSpoilerWellTri(triIdx)) { spRWellTris.Add(i0);  spRWellTris.Add(i1);  spRWellTris.Add(i2);  continue; }
 
+                // Extract Real Swept Under-Wing Speedbrake Doors (120 tris each) & omit static closed actuator parts (348 tris each)
+                // while leaving the sculpted 3D recessed speedbrake bay cavity and hydraulic feed pipe intact inside the wing zones
+                if (IsLeftAirbrakeDoorTri(triIdx))  { abLDoorTris.Add(i0); abLDoorTris.Add(i1); abLDoorTris.Add(i2); continue; }
+                if (IsRightAirbrakeDoorTri(triIdx)) { abRDoorTris.Add(i0); abRDoorTris.Add(i1); abRDoorTris.Add(i2); continue; }
+                if (IsLeftAirbrakeActuatorOmitTri(triIdx) || IsRightAirbrakeActuatorOmitTri(triIdx)) continue;
+
                 // Extract Clean J79 Variable-Area Exhaust Nozzles (480 tris per engine)
                 if (IsLeftNozzleTri(triIdx))  { AddRawZoneTri(20, i0, i1, i2, false); continue; }
                 if (IsRightNozzleTri(triIdx)) { AddRawZoneTri(21, i0, i1, i2, false); continue; }
@@ -14076,6 +14114,8 @@ map_Kd F4E_Paintkit_Base.png
             SpoilerRightTopMesh   = BuildExtractedSubMesh("F4E_SpoilerR_Top",   spRTopTris,   PivSpoilerR);
             SpoilerRightUnderMesh = BuildExtractedSubMesh("F4E_SpoilerR_Under", spRUnderTris, PivSpoilerR);
             SpoilerRightWellMesh  = BuildExtractedSubMesh("F4E_SpoilerR_Well",  spRWellTris,  Vector3.zero);
+            AirbrakeLeftMesh      = BuildExtractedSubMesh("F4E_AirbrakeL_Door", abLDoorTris,  PivAirbrakeL);
+            AirbrakeRightMesh     = BuildExtractedSubMesh("F4E_AirbrakeR_Door", abRDoorTris,  PivAirbrakeR);
             TailhookExtractedMesh = BuildExtractedSubMesh("F4E_Tailhook_Model", tailhookTris, PivTailhook);
             CanopyFrontFrameMesh  = BuildExtractedSubMesh("F4E_CanopyFront_Frame", canopyFrontFrameTris, PivCanopyFront);
             CanopyRearFrameMesh   = BuildExtractedSubMesh("F4E_CanopyRear_Frame",  canopyRearFrameTris,  PivCanopyRear);
@@ -17314,87 +17354,29 @@ map_Kd F4E_Paintkit_Base.png
             if (mrSpoilerR != null) AttachRedSpoilerDetail(mrSpoilerR.transform, "F4E_Cockpit_SpoilerUnderR", SpoilerRightUnderMesh);
             if (zoneRenderers.TryGetValue("WingInnerLeft",  out var mrWingInL) && mrWingInL != null) AttachRedSpoilerDetail(mrWingInL.transform, "F4E_Cockpit_SpoilerWellL", SpoilerLeftWellMesh);
             if (zoneRenderers.TryGetValue("WingInnerRight", out var mrWingInR) && mrWingInR != null) AttachRedSpoilerDetail(mrWingInR.transform, "F4E_Cockpit_SpoilerWellR", SpoilerRightWellMesh);
-            Vector3 pivAirbrakeL = new Vector3(-2.39f, -0.085f, -1.52f);
-            Vector3 pivAirbrakeR = new Vector3( 2.39f, -0.085f, -1.52f);
-            var mrAbL = CreateBoundPart(visualRoot.transform, "F4E_AirbrakeL_Pivot", GetOrLoadMesh("f4e_airbrake_l.obj"), pivAirbrakeL, F4Material, partWingInnerL, partWingRootL,  true, false, true);
-            var mrAbR = CreateBoundPart(visualRoot.transform, "F4E_AirbrakeR_Pivot", GetOrLoadMesh("f4e_airbrake_r.obj"), pivAirbrakeR, F4Material, partWingInnerR, partWingRootR,  true, false, true);
 
-            // Attach photorealistic Insignia-Red inner speedbrake door panels, under-wing recessed hydraulic bays, and articulated hydraulic actuators
-            void AttachAirbrakeHydraulicDetail(MeshRenderer doorMr, Transform wingParent, Vector3 pivPos, bool isLeft, string sideTag)
+            // Real factory-modeled swept under-wing speedbrake doors extracted directly from f4e_phantom.obj
+            // (sit 100% flush inside the wing's sculpted recessed speedbrake bay when retracted and swing down 52° on twin gooseneck hinges)
+            var mrAbL = CreateBoundPart(visualRoot.transform, "F4E_AirbrakeL_Pivot", AirbrakeLeftMesh,  PivAirbrakeL, F4Material, partWingInnerL, partWingRootL, true, false, false);
+            var mrAbR = CreateBoundPart(visualRoot.transform, "F4E_AirbrakeR_Pivot", AirbrakeRightMesh, PivAirbrakeR, F4Material, partWingInnerR, partWingRootR, true, false, false);
+
+            // Attach articulated 3D hydraulic actuator barrel + telescoping chrome piston rod inside the wing's real recessed actuator tunnel
+            void AttachAirbrakeHydraulicActuator(MeshRenderer doorMr, Transform wingRootParent, Vector3 pivPos, string sideTag)
             {
                 if (doorMr == null || F4AirbrakeMaterial == null) return;
-                Vector2[] poly = isLeft
-                    ? new[] { new Vector2(-0.30f, 0.00f), new Vector2(0.30f, 0.00f), new Vector2(0.30f, -0.60f), new Vector2(-0.18f, -0.60f), new Vector2(-0.30f, -0.48f) }
-                    : new[] { new Vector2(-0.30f, 0.00f), new Vector2(0.30f, 0.00f), new Vector2(0.30f, -0.48f), new Vector2(0.18f, -0.60f), new Vector2(-0.30f, -0.60f) };
-                Vector2 MapQuadUV(Vector2 xz, float u0, float u1, float v0, float v1) =>
-                    new Vector2(Mathf.Lerp(u0, u1, (xz.x + 0.30f) / 0.60f), Mathf.Lerp(v0, v1, (xz.y + 0.60f) / 0.60f));
 
-                // 1. Weathered Insignia-Red inner door face (Top-Right quadrant: lightening holes, clevis lug, USAF WARNING placard)
-                var innerB = new CockpitMeshBuilder();
-                const float yIn = 0.0018f;
-                for (int ti = 1; ti < poly.Length - 1; ti++)
-                {
-                    Vector2 a = poly[0], b = poly[ti], c = poly[ti + 1];
-                    innerB.Tri(
-                        new Vector3(a.x, yIn, a.y), new Vector3(b.x, yIn, b.y), new Vector3(c.x, yIn, c.y),
-                        Vector3.up,
-                        MapQuadUV(a, 0.505f, 0.995f, 0.505f, 0.995f),
-                        MapQuadUV(b, 0.505f, 0.995f, 0.505f, 0.995f),
-                        MapQuadUV(c, 0.505f, 0.995f, 0.505f, 0.995f));
-                }
-                // Central 3D clevis bracket ears on inner speedbrake door at (0, 0.006, -0.34)
-                Rect uvLug = new Rect(0.515f, 0.015f, 0.220f, 0.140f);
-                innerB.AxisBox(new Vector3(-0.016f, 0.011f, -0.34f), new Vector3(0.008f, 0.018f, 0.036f), uvLug);
-                innerB.AxisBox(new Vector3( 0.016f, 0.011f, -0.34f), new Vector3(0.008f, 0.018f, 0.036f), uvLug);
-                var innerGo = new GameObject("F4E_Airbrake" + sideTag + "_Inner") { layer = prefab.layer };
-                innerGo.transform.SetParent(doorMr.transform, false);
-                innerGo.AddComponent<MeshFilter>().sharedMesh = innerB.ToMesh("F4E_Airbrake" + sideTag + "_InnerMesh");
-                var innerMr = innerGo.AddComponent<MeshRenderer>();
-                innerMr.sharedMaterial = F4AirbrakeMaterial;
-                innerMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                innerMr.receiveShadows = true;
-
-                // 2. Under-wing recessed hydraulic bay plate + perimeter flange (Top-Left bay ceiling + Bottom-Left ribbed walls)
-                Transform bayParent = wingParent != null ? wingParent : visualRoot.transform;
+                Transform bayParent = wingRootParent != null ? wingRootParent : visualRoot.transform;
                 var bayGo = new GameObject("F4E_Airbrake" + sideTag + "_Bay") { layer = prefab.layer };
                 bayGo.transform.SetParent(bayParent, false);
                 bayGo.transform.localPosition = pivPos;
                 bayGo.transform.localRotation = Quaternion.identity;
                 bayGo.transform.localScale = Vector3.one;
 
-                var bayB = new CockpitMeshBuilder();
-                const float yBay = -0.0035f;
-                const float yLip =  0.0160f;
-                for (int ti = 1; ti < poly.Length - 1; ti++)
-                {
-                    Vector2 a = poly[0], b = poly[ti], c = poly[ti + 1];
-                    bayB.Tri(
-                        new Vector3(a.x, yBay, a.y), new Vector3(c.x, yBay, c.y), new Vector3(b.x, yBay, b.y),
-                        Vector3.down,
-                        MapQuadUV(a, 0.005f, 0.495f, 0.505f, 0.995f),
-                        MapQuadUV(c, 0.005f, 0.495f, 0.505f, 0.995f),
-                        MapQuadUV(b, 0.005f, 0.495f, 0.505f, 0.995f));
-                }
-                for (int ei = 0; ei < poly.Length; ei++)
-                {
-                    Vector2 e0 = poly[ei], e1 = poly[(ei + 1) % poly.Length];
-                    Vector3 nWall = new Vector3(-(e1.y - e0.y), 0f, e1.x - e0.x).normalized;
-                    bayB.Quad(
-                        new Vector3(e0.x, yBay, e0.y), new Vector3(e1.x, yBay, e1.y),
-                        new Vector3(e1.x, yLip, e1.y), new Vector3(e0.x, yLip, e0.y),
-                        nWall,
-                        new Vector2(0.02f, 0.02f), new Vector2(0.48f, 0.02f),
-                        new Vector2(0.48f, 0.16f), new Vector2(0.02f, 0.16f));
-                }
-                bayGo.AddComponent<MeshFilter>().sharedMesh = bayB.ToMesh("F4E_Airbrake" + sideTag + "_BayMesh");
-                var bayMr = bayGo.AddComponent<MeshRenderer>();
-                bayMr.sharedMaterial = F4AirbrakeMaterial;
-                bayMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                bayMr.receiveShadows = true;
-
-                // 3. Articulated 3D hydraulic actuator barrel + telescoping chrome piston rod (aimed dynamically in Update)
+                // Pivoting hydraulic actuator barrel + rear trunnion cap + forward gland collar (0.270m long inside 0.37m recessed tunnel)
                 var cylB = new CockpitMeshBuilder();
-                cylB.CylinderBetween(Vector3.zero, new Vector3(0f, 0f, 0.145f), 0.020f, 14, new Rect(0.515f, 0.015f, 0.220f, 0.470f));
+                Rect uvCyl = new Rect(0.515f, 0.015f, 0.220f, 0.470f);
+                cylB.CylinderBetween(new Vector3(0f, 0f, -0.012f), new Vector3(0f, 0f, 0.268f), 0.024f, 16, uvCyl);
+                cylB.CylinderBetween(new Vector3(0f, 0f,  0.246f), new Vector3(0f, 0f, 0.274f), 0.029f, 16, uvCyl);
                 var cylGo = new GameObject("F4E_Airbrake" + sideTag + "_ActCyl") { layer = prefab.layer };
                 cylGo.transform.SetParent(bayGo.transform, false);
                 cylGo.AddComponent<MeshFilter>().sharedMesh = cylB.ToSmoothMesh("F4E_Airbrake" + sideTag + "_ActCylMesh", 40f);
@@ -17403,8 +17385,9 @@ map_Kd F4E_Paintkit_Base.png
                 cylMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 cylMr.receiveShadows = true;
 
+                // Telescoping gleaming chrome piston rod aimed dynamically from rear tunnel trunnion into door's sculpted clevis pocket
                 var rodB = new CockpitMeshBuilder();
-                rodB.CylinderBetween(Vector3.zero, Vector3.forward, 0.0115f, 12, new Rect(0.765f, 0.015f, 0.220f, 0.470f));
+                rodB.CylinderBetween(Vector3.zero, Vector3.forward, 0.0135f, 14, new Rect(0.765f, 0.015f, 0.220f, 0.470f));
                 var rodGo = new GameObject("F4E_Airbrake" + sideTag + "_ActRod") { layer = prefab.layer };
                 rodGo.transform.SetParent(bayGo.transform, false);
                 rodGo.AddComponent<MeshFilter>().sharedMesh = rodB.ToSmoothMesh("F4E_Airbrake" + sideTag + "_ActRodMesh", 40f);
@@ -17416,10 +17399,10 @@ map_Kd F4E_Paintkit_Base.png
                 bayGo.SetActive(false);
             }
 
-            AttachAirbrakeHydraulicDetail(mrAbL, mrWingInL != null ? mrWingInL.transform : visualRoot.transform, pivAirbrakeL, true,  "L");
-            AttachAirbrakeHydraulicDetail(mrAbR, mrWingInR != null ? mrWingInR.transform : visualRoot.transform, pivAirbrakeR, false, "R");
-            if (mrAbL != null) mrAbL.gameObject.SetActive(false);
-            if (mrAbR != null) mrAbR.gameObject.SetActive(false);
+            zoneRenderers.TryGetValue("WingRootLeft",  out var mrWingRootL);
+            zoneRenderers.TryGetValue("WingRootRight", out var mrWingRootR);
+            AttachAirbrakeHydraulicActuator(mrAbL, mrWingRootL != null ? mrWingRootL.transform : visualRoot.transform, PivAirbrakeL, "L");
+            AttachAirbrakeHydraulicActuator(mrAbR, mrWingRootR != null ? mrWingRootR.transform : visualRoot.transform, PivAirbrakeR, "R");
 
             AttachAirframeAeroAndThermalVisuals(
                 prefab.layer,
@@ -24751,23 +24734,27 @@ map_Kd F4E_Paintkit_Base.png
             smoothAirbrake = Mathf.MoveTowards(smoothAirbrake, targetAirbrake, dt * 2.5f);
 
             bool abDeploy = smoothAirbrake > 0.005f;
-            void AnimateAirbrakeSide(Transform door, F4DamageNode node, Transform bay, Transform actCyl, Transform actRod)
+            void AnimateAirbrakeSide(Transform door, F4DamageNode node, Transform bay, Transform actCyl, Transform actRod, bool isLeft)
             {
                 bool intact = (node == null || !node.hasDetachedVisual);
-                bool show = abDeploy && intact;
                 if (door != null && intact)
                 {
-                    if (door.gameObject.activeSelf != show) door.gameObject.SetActive(show);
-                    if (show)
+                    if (!door.gameObject.activeSelf) door.gameObject.SetActive(true);
+                    float mult = GetSurfaceHealthMultiplier(node);
+                    Vector3 hingeAxis = isLeft ? F4Loader.AxisAirbrakeL : F4Loader.AxisAirbrakeR;
+                    Quaternion rot = abDeploy
+                        ? Quaternion.AngleAxis(-smoothAirbrake * 52f * mult, hingeAxis)
+                        : Quaternion.identity;
+                    door.localRotation = rot;
+
+                    if (bay != null)
                     {
-                        float mult = GetSurfaceHealthMultiplier(node);
-                        Quaternion rot = Quaternion.Euler(-smoothAirbrake * 50f * mult, 0f, 0f);
-                        door.localRotation = rot;
-                        if (bay != null)
+                        if (abDeploy)
                         {
                             if (!bay.gameObject.activeSelf) bay.gameObject.SetActive(true);
-                            Vector3 pBay = new Vector3(0f, -0.004f, -0.14f);
-                            Vector3 pDoor = rot * new Vector3(0f, 0.004f, -0.34f);
+                            // Exact rear actuator tunnel anchor -> rotated door clevis pocket (relative to PivAirbrakeL/R)
+                            Vector3 pBay  = new Vector3(isLeft ? 0.24625f : -0.24625f, 0.08340f, -0.86600f);
+                            Vector3 pDoor = rot * new Vector3(isLeft ? 0.14925f : -0.14925f, 0.02540f, -0.55900f);
                             Vector3 delta = pDoor - pBay;
                             float len = delta.magnitude;
                             if (len > 0.005f)
@@ -24777,10 +24764,10 @@ map_Kd F4E_Paintkit_Base.png
                                 if (actRod != null) { actRod.localPosition = pBay; actRod.localRotation = aim; actRod.localScale = new Vector3(1f, 1f, len); }
                             }
                         }
-                    }
-                    else if (bay != null && bay.gameObject.activeSelf)
-                    {
-                        bay.gameObject.SetActive(false);
+                        else if (bay.gameObject.activeSelf)
+                        {
+                            bay.gameObject.SetActive(false);
+                        }
                     }
                 }
                 else if (bay != null && bay.gameObject.activeSelf)
@@ -24788,8 +24775,8 @@ map_Kd F4E_Paintkit_Base.png
                     bay.gameObject.SetActive(false);
                 }
             }
-            AnimateAirbrakeSide(airbrakeL, airbrakeLNode, airbrakeBayL, airbrakeActCylL, airbrakeActRodL);
-            AnimateAirbrakeSide(airbrakeR, airbrakeRNode, airbrakeBayR, airbrakeActCylR, airbrakeActRodR);
+            AnimateAirbrakeSide(airbrakeL, airbrakeLNode, airbrakeBayL, airbrakeActCylL, airbrakeActRodL, true);
+            AnimateAirbrakeSide(airbrakeR, airbrakeRNode, airbrakeBayR, airbrakeActCylR, airbrakeActRodR, false);
 
             // 2. Animate Folding Landing Gear Struts, Nosewheel Steering & Gear Bay Doors
             // Selection screen / encyclopedia / preview dummy aircraft have networked == false.
