@@ -37,7 +37,7 @@ namespace F4PhantomMod
     {
         public const string PluginGuid = "com.user.f4phantom";
         public const string PluginName = "F-4E Phantom II Mod";
-        public const string PluginVersion = "1.5.1";
+        public const string PluginVersion = "1.5.2";
 
         public static ManualLogSource Log;
 
@@ -219,7 +219,7 @@ namespace F4PhantomMod
                 "Weapons & Loadouts",
                 "ModdedWeaponCompatibility",
                 F4ThirdPartyWeaponMode.Filtered,
-                "Controls third-party mod weapons on F-4E pylons: Filtered = vanilla + realistic fighter-sized modded stores only (blocks ground/ship/TBM/bomber/oversized/overweight mounts), VanillaOnly = strictly vanilla Nuclear Option weapons + F-4E built-in stores (M61A1, Pave Spike, MER-6), Unrestricted = allow all external modded mounts. Can be changed live in-game.");
+                "Controls weapon compatibility on F-4E pylons: Filtered = vanilla + realistic fighter-sized modded stores only (enforces F-4E station roles, mass/size limits, and blocks ground/ship/TBM/bomber/oversized mounts), VanillaOnly = strictly vanilla Nuclear Option weapons + F-4E built-in stores (M61A1, Pave Spike, MER-6, SUU-23/A, GPU-5/A, BLU-27/B), Unrestricted = allow ALL valid weapon mounts (modded and vanilla, bypassing F-4E mass, ammo, dimension, category, and exclusion limits across all external pylons). Can be changed live in-game.");
 
             ModdedWeaponCompatibility.SettingChanged += (_, __) =>
             {
@@ -762,6 +762,21 @@ namespace F4PhantomMod
     }
 
     [HarmonyPatch(typeof(Encyclopedia), "AfterLoad", new Type[] { })]
+    public static class F4VanillaMountSnapshotPatch
+    {
+        [HarmonyPrefix]
+        [HarmonyPriority(Priority.First)]
+        public static void Prefix(Encyclopedia __instance)
+        {
+            try
+            {
+                F4Loader.SnapshotVanillaMountsOnce(__instance);
+            }
+            catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(Encyclopedia), "AfterLoad", new Type[] { })]
     public static partial class F4Loader
     {
         private static bool initialized;
@@ -1211,7 +1226,7 @@ namespace F4PhantomMod
             f4Params.name = F4Details.Key + "_Parameters";
             f4Params.aircraftName = F4Details.UnitName;
             f4Params.rankRequired = Plugin.F4RankRequired;
-            f4Params.aircraftGLimit = 9.0f;
+            f4Params.aircraftGLimit = 7.8f;
             f4Params.maxSpeed = Plugin.MaxSpeedMach25;
             f4Params.takeoffSpeed = 70f;          // 252 km/h rotation speed for smooth AI & player liftoff
             f4Params.takeoffDistance = 500f;      // Match Brawler (500m) so highway/island strips (e.g. Dustbowl 834-889m) get landing clearance, runway borders & glideslope HUD (carriers also qualify via TailHook + Arrestor)
@@ -1366,19 +1381,19 @@ namespace F4PhantomMod
 
                 if (aiControlled)
                 {
-                    tFbw.Field("gLimitPositive").SetValue(9.0f);
-                    tFbw.Field("cornerSpeed").SetValue(155f);
-                    tFbw.Field("alphaLimiter").SetValue(24f);
-                    tFbw.Field("alphaLimiterStrength").SetValue(0.08f);
-                    tFbw.Field("maxPitchAngularVel").SetValue(0.95f);
+                    tFbw.Field("gLimitPositive").SetValue(7.8f);
+                    tFbw.Field("cornerSpeed").SetValue(185f);
+                    tFbw.Field("alphaLimiter").SetValue(22f);
+                    tFbw.Field("alphaLimiterStrength").SetValue(0.14f);
+                    tFbw.Field("maxPitchAngularVel").SetValue(0.72f);
                     tFbw.Field("takeoffSpeed").SetValue(42f);
-                    tFbw.Field("maxRollAngularVel").SetValue(6.5f);
-                    tFbw.Field("rollTightness").SetValue(0.35f);
+                    tFbw.Field("maxRollAngularVel").SetValue(5.5f);
+                    tFbw.Field("rollTightness").SetValue(0.40f);
                     tFbw.Field("pidTransitionSpeed").SetValue(160f);
-                    tFbw.Field("pFactorFast").SetValue(4.6f);
-                    tFbw.Field("dFactorFast").SetValue(0.42f);
-                    tFbw.Field("pFactorSlow").SetValue(7.5f);
-                    tFbw.Field("dFactorSlow").SetValue(0.60f);
+                    tFbw.Field("pFactorFast").SetValue(3.6f);
+                    tFbw.Field("dFactorFast").SetValue(0.44f);
+                    tFbw.Field("pFactorSlow").SetValue(6.2f);
+                    tFbw.Field("dFactorSlow").SetValue(0.55f);
                     tFbw.Field("iFactor").SetValue(0f);
                 }
                 else
@@ -1403,7 +1418,7 @@ namespace F4PhantomMod
             object gLimiter = tCf.Field("gLimiter")?.GetValue();
             if (gLimiter != null)
             {
-                Traverse.Create(gLimiter).Field("gLimit").SetValue(aiControlled ? 9.0f : Plugin.GLimit);
+                Traverse.Create(gLimiter).Field("gLimit").SetValue(aiControlled ? 7.8f : Plugin.GLimit);
             }
         }
 
@@ -8801,6 +8816,22 @@ namespace F4PhantomMod
         private static readonly FieldInfo WeaponMountDisabledField = AccessTools.Field(typeof(WeaponMount), "disabled");
         private static readonly FieldInfo WeaponMountEventField = AccessTools.Field(typeof(WeaponMount), "isEventContent");
 
+        private static bool IsUnrestrictedModWeaponMode()
+        {
+            return (Plugin.ModdedWeaponCompatibility?.Value ?? F4ThirdPartyWeaponMode.Filtered) == F4ThirdPartyWeaponMode.Unrestricted;
+        }
+
+        private static bool IsMountDisabledOnly(WeaponMount m)
+        {
+            if (m == null) return true;
+            try
+            {
+                if (WeaponMountDisabledField != null && (bool)WeaponMountDisabledField.GetValue(m)) return true;
+            }
+            catch { }
+            return false;
+        }
+
         private static bool IsMountDisabledOrEvent(WeaponMount m)
         {
             if (m == null) return true;
@@ -8813,7 +8844,7 @@ namespace F4PhantomMod
             return false;
         }
 
-        private static void SnapshotVanillaMountsOnce(Encyclopedia enc)
+        internal static void SnapshotVanillaMountsOnce(Encyclopedia enc)
         {
             if (VanillaMountsSnapshotted || enc == null || enc.weaponMounts == null || enc.weaponMounts.Count == 0)
                 return;
@@ -9199,6 +9230,21 @@ namespace F4PhantomMod
 
         public static bool IsExternalStoreMount(WeaponMount m)
         {
+            if (IsUnrestrictedModWeaponMode())
+            {
+                if (m == null || m.prefab == null || IsMountDisabledOnly(m))
+                    return false;
+                if (m.Cargo || m.Troops || m.slingloadHook || m.GunAmmo || m.radar)
+                    return false;
+                if (IsF4GChinJammerMount(m))
+                    return false; // F-4G nose-chin jammer is strictly exclusive to Station 0 (replaces Vulcan)!
+                if (m.turret && m.prefab.GetComponentInChildren<Turret>(true) == null)
+                    return false; // Crash guard: Hardpoint.SpawnMount dereferences GetComponentInChildren<Turret>()
+                if (m.countermeasure && m.prefab.GetComponentInChildren<Countermeasure>(true) == null)
+                    return false; // Crash guard: Hardpoint.SpawnMount dereferences GetComponentInChildren<Countermeasure>()
+                return true;
+            }
+
             if (m == null || IsMountDisabledOrEvent(m) || m.missileBay || m.turret || m.radar || m.slingloadHook || m.Cargo || m.Troops || m.GunAmmo)
                 return false;
             if (IsExcludedWeapon(m))
@@ -9374,6 +9420,7 @@ namespace F4PhantomMod
         public static bool IsSparrowBellyMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
+            if (IsUnrestrictedModWeaponMode()) return true;
             if (m.ammo != 1) return false;
             if (GetMountLoadedMass(m) > 350f) return false;
             if (!IsMountPhysicallyWithinLimits(m, maxThin: 0.65f, maxMid: 0.65f, maxLong: 4.60f, maxCrossSection: 0.45f, maxVolume: 1.60f))
@@ -9386,6 +9433,7 @@ namespace F4PhantomMod
         public static bool IsCenterlineMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
+            if (IsUnrestrictedModWeaponMode()) return true;
             if (IsSuu23GunPodMount(m)) return true; // Built-in F-4 SUU-23/A 20mm external Vulcan gun pod
             if (IsGpu5GunPodMount(m)) return false; // GPU-5/A 30mm gun pod is restricted strictly to Inner Wing Pylons
             float loadedMass = GetMountLoadedMass(m);
@@ -9420,6 +9468,7 @@ namespace F4PhantomMod
         public static bool IsInnerWingMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
+            if (IsUnrestrictedModWeaponMode()) return true;
             if (IsGpu5GunPodMount(m)) return true;  // Built-in F-4 GPU-5/A 30mm Pave Claw gun pod (Inner Wing Pylons ONLY)
             if (IsSuu23GunPodMount(m)) return false; // SUU-23/A 20mm gun pod mounts on Centerline & Outer Wing Pylons only
             float loadedMass = GetMountLoadedMass(m);
@@ -9464,6 +9513,7 @@ namespace F4PhantomMod
         public static bool IsOuterWingMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
+            if (IsUnrestrictedModWeaponMode()) return true;
             if (IsSuu23GunPodMount(m)) return true; // Built-in F-4 SUU-23/A 20mm external Vulcan gun pod (Centerline & Outer Wing Pylons)
             if (IsGpu5GunPodMount(m)) return false; // GPU-5/A 30mm gun pod is restricted strictly to Inner Wing Pylons
             float loadedMass = GetMountLoadedMass(m);
@@ -9508,6 +9558,7 @@ namespace F4PhantomMod
         public static bool IsHeaterPylonMount(WeaponMount m)
         {
             if (!IsExternalStoreMount(m)) return false;
+            if (IsUnrestrictedModWeaponMode()) return true;
             if (m.ammo != 1) return false;
             if (GetMountLoadedMass(m) > 220f) return false;
             if (!IsMountPhysicallyWithinLimits(m, maxThin: 0.55f, maxMid: 0.55f, maxLong: 3.60f, maxCrossSection: 0.30f, maxVolume: 0.90f))
@@ -9548,6 +9599,7 @@ namespace F4PhantomMod
             int score = 0;
             if (m.prefab != null) score += 10000;
             if (m.info != null) score += 5000;
+            if (!m.missileBay) score += 2500;
             if (!string.IsNullOrEmpty(m.mountName)) score += 2000;
             string nm = m.name ?? "";
             if (!nm.Contains("(Clone)")) score += 1000;
@@ -9565,42 +9617,45 @@ namespace F4PhantomMod
         {
             if (set?.weaponOptions == null) return;
 
-            // 1. Remove nulls and excluded weapons (lasers, AT-145, ATP-1, IRM-S1)
+            bool unrestricted = IsUnrestrictedModWeaponMode();
+
+            // 1. Remove nulls (and excluded weapons unless Unrestricted mode is enabled)
             var valid = set.weaponOptions
-                .Where(m => m != null && !IsExcludedWeapon(m))
+                .Where(m => m != null && (unrestricted || !IsExcludedWeapon(m)))
                 .ToList();
 
-            // 2. Order by ammo, mass, display name, then prioritize best quality mount
-            valid = valid
+            // 2. Deduplicate by normalized display label + ammo count, preferring highest-quality (external, non-clone) mount
+            var ranked = valid
                 .OrderBy(m => m.ammo)
-                .ThenBy(GetMountLoadedMass)
                 .ThenBy(GetMountDisplayName)
                 .ThenByDescending(GetMountQualityScore)
+                .ThenBy(GetMountLoadedMass)
                 .ToList();
 
-            // 3. Strict deduplication by normalized label & ammo count
-            var seenNormalizedLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var seenRawLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var uniqueList = new List<WeaponMount>();
 
-            foreach (var m in valid)
+            foreach (var m in ranked)
             {
                 string rawLabel = GetMountDisplayName(m);
                 if (string.IsNullOrEmpty(rawLabel) || rawLabel.Equals("Empty", StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 string normLabel = NormalizeWeaponLabel(rawLabel);
+                string dedupKey = $"{normLabel}#{m.ammo}";
 
-                // If either raw label or normalized label has been seen, it's a duplicate!
-                if (seenRawLabels.Contains(rawLabel) || seenNormalizedLabels.Contains(normLabel))
+                if (!seenKeys.Add(dedupKey))
                     continue;
 
-                seenRawLabels.Add(rawLabel);
-                seenNormalizedLabels.Add(normLabel);
                 uniqueList.Add(m);
             }
 
-            set.weaponOptions = uniqueList;
+            // 3. Final display ordering by ammo, mass, then display name
+            set.weaponOptions = uniqueList
+                .OrderBy(m => m.ammo)
+                .ThenBy(GetMountLoadedMass)
+                .ThenBy(GetMountDisplayName)
+                .ToList();
         }
 
         private static readonly Dictionary<string, WeaponMount> CreatedMerMounts = new Dictionary<string, WeaponMount>(StringComparer.OrdinalIgnoreCase);
@@ -10227,7 +10282,7 @@ namespace F4PhantomMod
                 gunSet.weaponOptions = new List<WeaponMount>();
                 if (single20mm750Gun != null)
                 {
-                    single20mm750Gun.tailHook = true;
+                    // Do NOT mutate shared vanilla WeaponMount.tailHook (F4WeaponManager_HasTailHook_Patch handles tailhook strictly for F-4 aircraft)
                     gunSet.weaponOptions.Add(single20mm750Gun);
                     gunSet.mount = Loadout.Mount.FromWeaponMountSafe(single20mm750Gun);
                 }
@@ -10595,9 +10650,21 @@ namespace F4PhantomMod
                 var opts = wm.hardpointSets[idx]?.weaponOptions;
                 if (opts == null || opts.Count == 0) return new List<WeaponMount>();
 
+                bool FitsAiStationSanely(WeaponMount m)
+                {
+                    if (m.missileBay || m.turret || m.radar) return false;
+                    if (m.info != null && m.info.gun && !IsSuu23GunPodMount(m) && !IsGpu5GunPodMount(m)) return false;
+                    if (HasAbsurdOrNonFighterKeyword(m)) return false;
+                    float mass = GetMountLoadedMass(m);
+                    if (idx == 1 || idx == 2) return IsRadarAAM(m) && m.ammo == 1 && mass <= 350f;
+                    if (idx == 5) return IsDogfightAAM(m) && m.ammo == 1 && mass <= 220f;
+                    return mass <= 2250f;
+                }
+
                 return opts
                     .Where(m => IsValidAiMount(m, idx) &&
                                 !IsKnownBuiltinMount(m) &&
+                                FitsAiStationSanely(m) &&
                                 (m.info != null && m.info.nuclear == onlyNuclear))
                     .GroupBy(m => m.jsonKey ?? m.name ?? m.mountName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                     .Select(g => g.First())
@@ -11200,11 +11267,19 @@ namespace F4PhantomMod
         }
 
         private static int lastSyncedEncyclopediaMountCount = -1;
+        private static int lastSyncedIndexLookupCount = -1;
+        private static F4ThirdPartyWeaponMode lastSyncedWeaponMode = (F4ThirdPartyWeaponMode)(-1);
 
         public static void EnsureLateThirdPartyWeaponsSynced(WeaponManager targetWm = null)
         {
             var enc = Encyclopedia.i;
-            if (enc != null && enc.weaponMounts != null && enc.weaponMounts.Count != lastSyncedEncyclopediaMountCount)
+            var currentMode = Plugin.ModdedWeaponCompatibility?.Value ?? F4ThirdPartyWeaponMode.Filtered;
+            int encMountCount = enc?.weaponMounts?.Count ?? -1;
+            int encLookupCount = enc?.IndexLookup?.Count ?? -1;
+            if (enc != null && enc.weaponMounts != null &&
+                (encMountCount != lastSyncedEncyclopediaMountCount ||
+                 encLookupCount != lastSyncedIndexLookupCount ||
+                 currentMode != lastSyncedWeaponMode))
             {
                 SyncThirdPartyWeapons(enc);
             }
@@ -11222,13 +11297,22 @@ namespace F4PhantomMod
                 var srcSet = prefabWm.hardpointSets[i];
                 var dstSet = targetWm.hardpointSets[i];
                 if (srcSet?.weaponOptions == null || dstSet == null) continue;
-                if (dstSet.weaponOptions == null) dstSet.weaponOptions = new List<WeaponMount>();
 
-                for (int j = 0; j < srcSet.weaponOptions.Count; j++)
+                bool needsReplace = dstSet.weaponOptions == null || dstSet.weaponOptions.Count != srcSet.weaponOptions.Count;
+                if (!needsReplace)
                 {
-                    var opt = srcSet.weaponOptions[j];
-                    if (opt == null || dstSet.weaponOptions.Contains(opt)) continue;
-                    dstSet.weaponOptions.Add(opt);
+                    for (int j = 0; j < srcSet.weaponOptions.Count; j++)
+                    {
+                        if (dstSet.weaponOptions[j] != srcSet.weaponOptions[j])
+                        {
+                            needsReplace = true;
+                            break;
+                        }
+                    }
+                }
+                if (needsReplace)
+                {
+                    dstSet.weaponOptions = new List<WeaponMount>(srcSet.weaponOptions);
                 }
             }
         }
@@ -11237,23 +11321,35 @@ namespace F4PhantomMod
         {
             if (F4Definition == null || F4Definition.unitPrefab == null) return;
             lastSyncedEncyclopediaMountCount = enc?.weaponMounts?.Count ?? -1;
+            lastSyncedIndexLookupCount = enc?.IndexLookup?.Count ?? -1;
+            lastSyncedWeaponMode = Plugin.ModdedWeaponCompatibility?.Value ?? F4ThirdPartyWeaponMode.Filtered;
             SnapshotVanillaMountsOnce(enc);
             RefreshMountOwnershipIndex(enc);
             var wm = F4Definition.unitPrefab.GetComponentInChildren<WeaponManager>(true);
             if (wm == null || wm.hardpointSets == null || wm.hardpointSets.Length < 6) return;
 
-            // Strictly pull ONLY WeaponMounts registered in Encyclopedia.weaponMounts with a valid LookupIndex.
+            // Strictly pull ONLY WeaponMounts with a valid LookupIndex from Encyclopedia.weaponMounts / IndexLookup.
             // Scanning Resources.FindObjectsOfTypeAll in Postfix can pull unindexed Unity assets whose missing
             // LookupIndex throws inside DefinitionWriters.WriteNetworkDefinition during multiplayer spawn!
             var allMounts = new List<WeaponMount>();
             var seenMounts = new HashSet<WeaponMount>();
+            void CollectIndexedMount(WeaponMount m)
+            {
+                if (m == null || !seenMounts.Add(m)) return;
+                if (!((INetworkDefinition)m).LookupIndex.HasValue) return;
+                allMounts.Add(m);
+            }
             if (enc != null && enc.weaponMounts != null)
             {
                 foreach (var m in enc.weaponMounts)
+                    CollectIndexedMount(m);
+            }
+            if (enc != null && enc.IndexLookup != null)
+            {
+                for (int i = 0; i < enc.IndexLookup.Count; i++)
                 {
-                    if (m == null || !seenMounts.Add(m)) continue;
-                    if (!((INetworkDefinition)m).LookupIndex.HasValue) continue;
-                    allMounts.Add(m);
+                    if (enc.IndexLookup[i] is WeaponMount wmItem)
+                        CollectIndexedMount(wmItem);
                 }
             }
             allMounts.Sort((a, b) => string.CompareOrdinal(a.jsonKey ?? a.name ?? string.Empty, b.jsonKey ?? b.name ?? string.Empty));
@@ -11284,15 +11380,17 @@ namespace F4PhantomMod
             HardpointSet heaterSet     = wm.hardpointSets.FirstOrDefault(s => s != null && s.name.IndexOf("Heater", StringComparison.OrdinalIgnoreCase) >= 0) ?? (wm.hardpointSets.Length > 5 ? wm.hardpointSets[5] : null);
             HardpointSet outerWingSet  = wm.hardpointSets.FirstOrDefault(s => s != null && s.name == "Outer Wing Pylons") ?? (wm.hardpointSets.Length > 6 ? wm.hardpointSets[6] : null);
 
+            bool unrestricted = IsUnrestrictedModWeaponMode();
             int addedCount = 0;
 
             void TryAddToSet(HardpointSet set, WeaponMount m)
             {
-                if (set == null || m == null || IsExcludedWeapon(m)) return;
+                if (set == null || m == null || (!unrestricted && IsExcludedWeapon(m))) return;
                 if (set.weaponOptions == null) set.weaponOptions = new List<WeaponMount>();
 
-                string normLabel = NormalizeWeaponLabel(GetMountDisplayName(m));
-                if (set.weaponOptions.Any(existing => existing != null && (existing == m || string.Equals(NormalizeWeaponLabel(GetMountDisplayName(existing)), normLabel, StringComparison.OrdinalIgnoreCase))))
+                string dedupKey = $"{NormalizeWeaponLabel(GetMountDisplayName(m))}#{m.ammo}";
+                if (set.weaponOptions.Any(existing => existing != null &&
+                    (existing == m || string.Equals($"{NormalizeWeaponLabel(GetMountDisplayName(existing))}#{existing.ammo}", dedupKey, StringComparison.OrdinalIgnoreCase))))
                 {
                     return;
                 }
@@ -18130,17 +18228,28 @@ map_Kd F4E_Paintkit_Base.png
     public static class Patch_Hardpoint_SpawnMount
     {
         [HarmonyPostfix]
-        public static void Postfix(Hardpoint __instance, GameObject __result)
+        public static void Postfix(Hardpoint __instance, Aircraft aircraft, GameObject __result)
         {
             try
             {
+                Aircraft ac = aircraft
+                           ?? (__instance?.part?.parentUnit as Aircraft)
+                           ?? __result?.GetComponentInParent<Aircraft>();
+                bool isF4 = ac != null && F4Loader.IsF4Aircraft(ac);
+
                 bool isPaveSpikePod = __result != null && __result.name != null && __result.name.IndexOf("PaveSpike", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isF4GChinJammer = __result != null && __result.name != null && __result.name.IndexOf("F4G_APR38", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isSuu23GunPod = __result != null && __result.name != null && __result.name.IndexOf("F4E_SUU23A", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isGpu5GunPod = __result != null && __result.name != null && __result.name.IndexOf("F4E_GPU5A", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool isSparrowBay = __instance != null && __instance.transform != null &&
+
+                // Never touch other aircraft's hardpoint mounts or hidden parts!
+                // Only proceed for F-4 aircraft or F-4's own dedicated built-in custom pod prefabs.
+                if (!isF4 && !isF4GChinJammer && !isSuu23GunPod && !isGpu5GunPod)
+                    return;
+
+                bool isSparrowBay = isF4 && __instance != null && __instance.transform != null &&
                                     __instance.transform.name.IndexOf("Sparrow Belly Recesses", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool isHeaterRail = __instance != null && __instance.transform != null &&
+                bool isHeaterRail = isF4 && __instance != null && __instance.transform != null &&
                                     __instance.transform.name.IndexOf("Heater_Shoulder_Rail", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 if (__result != null)
@@ -18186,7 +18295,7 @@ map_Kd F4E_Paintkit_Base.png
                         F4Loader.ConfigureGpu5GunOnSpawn(__result);
                         return;
                     }
-                    if (isPaveSpikePod)
+                    if (isF4 && isPaveSpikePod)
                     {
                         // Authentic asymmetric F-4E mounting: AN/ASQ-153 Pave Spike occupies ONLY the Forward-Left Sparrow recess (_0)!
                         bool isRightSide = __instance != null && __instance.transform != null &&
@@ -18208,12 +18317,17 @@ map_Kd F4E_Paintkit_Base.png
                         }
                         return;
                     }
+
+                    if (!isF4) return;
+
                     if (!__result.activeSelf) __result.SetActive(true);
-                    foreach (var r in __result.GetComponentsInChildren<Renderer>(true))
+
+                    if (isSparrowBay)
                     {
-                        if (r == null) continue;
-                        if (isSparrowBay && !(r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer))
+                        foreach (var r in __result.GetComponentsInChildren<Renderer>(true))
                         {
+                            if (r == null || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer)
+                                continue;
                             // Hide any external pylon/rail adapter mesh on semi-recessed Sparrow belly bays so only the missile sits in the bay
                             string rn = r.name ?? "";
                             string goN = r.gameObject.name ?? "";
@@ -18229,11 +18343,8 @@ map_Kd F4E_Paintkit_Base.png
                             {
                                 r.enabled = false;
                                 r.forceRenderingOff = true;
-                                continue;
                             }
                         }
-                        r.enabled = true;
-                        r.forceRenderingOff = false;
                     }
 
                     if (isHeaterRail && __instance.transform != null)
@@ -18241,7 +18352,7 @@ map_Kd F4E_Paintkit_Base.png
                         AlignMissileToRealHeaterRail(__instance.transform, __result);
                     }
                 }
-                if (__instance != null)
+                if (isF4 && __instance != null)
                 {
                     var sp = Traverse.Create(__instance).Field("spawnedPrefab").GetValue<GameObject>();
                     if (sp != null && !sp.activeSelf)
@@ -18250,9 +18361,7 @@ map_Kd F4E_Paintkit_Base.png
                     }
                 }
 
-                Aircraft ac = __instance?.part?.parentUnit as Aircraft 
-                           ?? __result?.GetComponentInParent<Aircraft>();
-                if (ac != null && F4Loader.IsF4Aircraft(ac))
+                if (isF4)
                 {
                     if (isSparrowBay && __result != null)
                     {
@@ -19810,6 +19919,8 @@ map_Kd F4E_Paintkit_Base.png
         public static bool Prefix(TailHook __instance)
         {
             if (__instance == null) return true;
+            Aircraft ac = __instance.GetComponentInParent<Aircraft>();
+            if (ac != null && !F4Loader.IsF4Aircraft(ac)) return true;
             var w = new F4TailHookWrapper(__instance);
             if (w.Hook == null || w.HookEnd == null)
             {
@@ -25706,32 +25817,39 @@ map_Kd F4E_Paintkit_Base.png
                 else if (!IsAnyHumanPilot())
                 {
                     ApplyAiFlightSafetyEnvelope(rb, refTr, localAngVel);
+                    EnforceAiGLimitGuard(rb, refTr, localAngVel);
                 }
 
                 // Live Mass-Adaptive & Dynamic-Pressure FBW Pitch Gain Scheduler (Air Data Computer):
                 // When the F-4 is light (clean wings / low fuel / post-dump, ~13-16t) or flying fast, pitch inertia drops
                 // and stabilator effectiveness climbs sharply. Scaling FBW P/D gains down with live mass and airspeed
                 // eliminates self-excited elevator oscillation/pumping while keeping full crisp authority when heavy!
+                // Note: FlyByWire.Filter already scales delta by remapFactor = (cornerSpeed/speed)^2, so AI mode keeps
+                // speedScale gentle and preserves pitch-rate D damping so pitchAdjuster unwinds rapidly at Mach 1-2!
                 if (fbwInstance != null && Time.time >= nextFbwGainScheduleTime)
                 {
                     nextFbwGainScheduleTime = Time.time + 0.20f;
                     try
                     {
                         float curMass = Mathf.Max(12500f, aircraft.GetMass());
-                        float massScale = Mathf.Clamp((curMass - 9000f) / 13000f, 0.44f, 1.05f);
-                        float speedScale = Mathf.Clamp(210f / Mathf.Max(210f, aircraft.speed), 0.52f, 1.0f);
-                        float gainScale = massScale * speedScale;
                         bool aiMode = lastAiFbwMode.HasValue && lastAiFbwMode.Value;
+                        float massScale = aiMode
+                            ? Mathf.Clamp((curMass - 8000f) / 13000f, 0.62f, 1.05f)
+                            : Mathf.Clamp((curMass - 9000f) / 13000f, 0.44f, 1.05f);
+                        float speedScale = aiMode
+                            ? Mathf.Clamp(280f / Mathf.Max(280f, aircraft.speed), 0.78f, 1.0f)
+                            : Mathf.Clamp(210f / Mathf.Max(210f, aircraft.speed), 0.52f, 1.0f);
+                        float gainScale = massScale * speedScale;
 
-                        float basePFast = aiMode ? 4.6f : 2.8f;
-                        float baseDFast = aiMode ? 0.42f : 0.26f;
-                        float basePSlow = aiMode ? 7.5f : 5.2f;
-                        float baseDSlow = aiMode ? 0.60f : 0.42f;
+                        float basePFast = aiMode ? 3.6f : 2.8f;
+                        float baseDFast = aiMode ? 0.44f : 0.26f;
+                        float basePSlow = aiMode ? 6.2f : 5.2f;
+                        float baseDSlow = aiMode ? 0.55f : 0.42f;
 
                         if (fbwPFastField != null) fbwPFastField.SetValue(fbwInstance, basePFast * gainScale);
-                        if (fbwDFastField != null) fbwDFastField.SetValue(fbwInstance, baseDFast * gainScale * massScale);
+                        if (fbwDFastField != null) fbwDFastField.SetValue(fbwInstance, aiMode ? (baseDFast * massScale) : (baseDFast * gainScale * massScale));
                         if (fbwPSlowField != null) fbwPSlowField.SetValue(fbwInstance, basePSlow * massScale);
-                        if (fbwDSlowField != null) fbwDSlowField.SetValue(fbwInstance, baseDSlow * massScale * massScale);
+                        if (fbwDSlowField != null) fbwDSlowField.SetValue(fbwInstance, aiMode ? (baseDSlow * massScale) : (baseDSlow * massScale * massScale));
                     }
                     catch { }
                 }
@@ -25916,7 +26034,7 @@ map_Kd F4E_Paintkit_Base.png
 
         private void ApplyAiFlightSafetyEnvelope(Rigidbody rb, Transform refTr, Vector3 localAngVel)
         {
-            if (aircraft == null || rb == null || inputs == null || aircraft.disabled) return;
+            if (aircraft == null || !aircraft.LocalSim || rb == null || inputs == null || aircraft.disabled) return;
 
             if (aircraft.gearDeployed && nativeGears != null)
             {
@@ -25997,8 +26115,16 @@ map_Kd F4E_Paintkit_Base.png
                 float urgency = Mathf.Max(vertUrgency, Mathf.Max(floorUrgency, fwdUrgency));
                 if (urgency > 0.01f)
                 {
-                    inputs.throttle = 1f;
-                    inputs.customAxis1 = 1f;
+                    // In a fast dive toward terrain, chop throttle to tighten turn radius instead of accelerating harder
+                    if (urgency > 0.25f && speed > 260f && vy < -15f)
+                    {
+                        inputs.throttle = Mathf.Min(inputs.throttle, 0.25f);
+                    }
+                    else
+                    {
+                        inputs.throttle = 1f;
+                        inputs.customAxis1 = 1f;
+                    }
 
                     // Compute shortest roll angle back toward wings-level before pulling up
                     Vector3 upProj = Vector3.ProjectOnPlane(Vector3.up, refTr.forward);
@@ -26007,8 +26133,8 @@ map_Kd F4E_Paintkit_Base.png
                                       Vector3.Dot(refTr.up, upProj.normalized))
                         : Mathf.PI;
 
-                    float desiredRollRate = Mathf.Clamp(rollErrRad * 2.4f, -3.5f, 3.5f);
-                    float rollTorque = Mathf.Clamp((desiredRollRate - localAngVel.z) * 1.8f * urgency, -3.5f, 3.5f);
+                    float desiredRollRate = Mathf.Clamp(rollErrRad * 2.4f, -3.2f, 3.2f);
+                    float rollTorque = Mathf.Clamp((desiredRollRate - localAngVel.z) * 1.4f * urgency, -2.2f, 2.2f);
                     rb.AddTorque(refTr.forward * rollTorque, ForceMode.Acceleration);
 
                     if (refTr.up.y < 0.70f && urgency > 0.25f)
@@ -26019,28 +26145,35 @@ map_Kd F4E_Paintkit_Base.png
 
                     if (refTr.up.y > 0.15f)
                     {
-                        float pullCmd = -Mathf.Clamp01(0.45f + urgency * 0.55f);
-                        if (signedAoa > 18f)
-                        {
-                            float aoaT = Mathf.Clamp01((signedAoa - 18f) / 6f);
-                            pullCmd = Mathf.Lerp(pullCmd, -0.20f, aoaT);
-                        }
-                        inputs.pitch = Mathf.Min(inputs.pitch, pullCmd);
-                        if (fbwPitchAdjusterField != null && fbwInstance != null)
-                        {
-                            try
-                            {
-                                float curAdj = (float)fbwPitchAdjusterField.GetValue(fbwInstance);
-                                if (curAdj > pullCmd)
-                                    fbwPitchAdjusterField.SetValue(fbwInstance, pullCmd);
-                            }
-                            catch { }
-                        }
+                        // Strictly respect F-4E structural G-limit (max ~8.2G emergency pullout, never 19G!)
+                        // Scale pull command by dynamic pressure and never slam raw pitchAdjuster = -1.0 at high speed.
+                        float airDens = Mathf.Max(0.15f, aircraft.airDensity);
+                        float qRatio = Mathf.Max(1f, (speed * speed * airDens) / (185f * 185f * 1.225f));
+                        float maxSafeDeflection = Mathf.Clamp(0.95f / Mathf.Sqrt(qRatio), 0.16f, 0.85f);
+                        float pullRateNow = Mathf.Max(0f, -localAngVel.x);
+                        float maxPullRate = (8.0f * 9.81f) / Mathf.Max(speed, 110f);
+                        float liveG = Mathf.Max(aircraft.gForce, pullRateNow * speed / 9.81f);
 
-                        if (signedAoa < 21f)
+                        if (liveG < 7.6f && pullRateNow < maxPullRate)
                         {
-                            float pullTorque = Mathf.Clamp(urgency * 2.2f - Mathf.Max(0f, -localAngVel.x) * urgency, 0.4f * urgency, 2.6f);
-                            rb.AddTorque(-refTr.right * pullTorque, ForceMode.Acceleration);
+                            float gHeadroom = Mathf.Clamp01((8.0f - liveG) / 2.2f);
+                            float pullMag = Mathf.Clamp01(0.40f + urgency * 0.55f) * maxSafeDeflection * gHeadroom;
+                            if (signedAoa > 17f)
+                            {
+                                float aoaT = Mathf.Clamp01((signedAoa - 17f) / 5f);
+                                pullMag = Mathf.Lerp(pullMag, Mathf.Min(pullMag, 0.18f), aoaT);
+                            }
+
+                            float pullCmd = -pullMag;
+                            inputs.pitch = Mathf.Min(inputs.pitch, pullCmd);
+
+                            // Gentle torque assist ONLY at low/medium speed where aerodynamic pitch authority is low
+                            if (signedAoa < 19f && speed < 260f && liveG < 6.8f && pullRateNow < maxPullRate * 0.85f)
+                            {
+                                float lowSpdScale = Mathf.Clamp01((260f - speed) / 140f);
+                                float pullTorque = Mathf.Clamp((maxPullRate - pullRateNow) * 2.2f * urgency * lowSpdScale, 0f, 1.4f);
+                                rb.AddTorque(-refTr.right * pullTorque, ForceMode.Acceleration);
+                            }
                         }
                     }
                     else if (urgency > 0.30f)
@@ -26074,7 +26207,93 @@ map_Kd F4E_Paintkit_Base.png
                     float excessSink = Mathf.Clamp01((-vy - 7.5f) / 6.0f);
                     float flareCmd = -(0.22f + excessSink * 0.43f);
                     inputs.pitch = Mathf.Min(inputs.pitch, flareCmd);
-                    rb.AddTorque(-refTr.right * (excessSink * 1.45f), ForceMode.Acceleration);
+                    rb.AddTorque(-refTr.right * (excessSink * 1.15f), ForceMode.Acceleration);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Real-time AI G-load & pitch-rate envelope limiter.
+        /// Prevents high-speed FBW pitchAdjuster integrator windup or diving turn overshoots from ever
+        /// snapping AI F-4E Phantoms into unrealistic 15G-20G turns (keeps AI cleanly within ~7.8G-8.5G).
+        /// </summary>
+        private void EnforceAiGLimitGuard(Rigidbody rb, Transform refTr, Vector3 localAngVel)
+        {
+            if (aircraft == null || !aircraft.LocalSim || rb == null || inputs == null || aircraft.disabled) return;
+            if (aircraft.gearDeployed && IsOnGround()) return;
+
+            float speed = Mathf.Max(aircraft.speed, rb.linearVelocity.magnitude);
+            if (speed < 75f) return;
+
+            // Nuclear Option convention: localAngVel.x < 0 is nose-UP pull, inputs.pitch < 0 is nose-UP stabilator
+            Vector3 vLocal = refTr.InverseTransformDirection(rb.linearVelocity);
+            float signedAoa = Mathf.Atan2(-vLocal.y, Mathf.Max(1f, vLocal.z)) * Mathf.Rad2Deg;
+            float signedPullRate = -localAngVel.x;
+            float pullRateG = Mathf.Max(0f, signedPullRate) * speed / 9.81f;
+            float pushRateG = Mathf.Max(0f, -signedPullRate) * speed / 9.81f;
+            float aeroG = aircraft.gForce;
+
+            // Positive G envelope: begin unloading stabilator smoothly at 7.5G, hard check above 8.4G
+            const float posSoftG = 7.5f;
+            const float posHardG = 8.4f;
+            if (pullRateG > posSoftG || (aeroG > 8.0f && (signedPullRate > 0.03f || signedAoa > 4.0f)))
+            {
+                float excess = Mathf.Clamp01(Mathf.Max((pullRateG - posSoftG) / 1.5f, (aeroG - 8.0f) / 1.8f));
+                // Remember negative pitch = nose UP, so raising floor toward 0 / +0.14 unloads nose-UP deflection!
+                float airDens = Mathf.Max(0.15f, aircraft.airDensity);
+                float qRatio = Mathf.Max(1f, (speed * speed * airDens) / (185f * 185f * 1.225f));
+                float nominalUpDefl = -Mathf.Clamp(0.45f / Mathf.Sqrt(qRatio), 0.06f, 0.45f);
+                float pitchFloor = Mathf.Lerp(nominalUpDefl, 0.14f, excess);
+
+                if (inputs.pitch < pitchFloor)
+                    inputs.pitch = pitchFloor;
+
+                if (fbwPitchAdjusterField != null && fbwInstance != null)
+                {
+                    try
+                    {
+                        float curAdj = (float)fbwPitchAdjusterField.GetValue(fbwInstance);
+                        if (curAdj < pitchFloor)
+                            fbwPitchAdjusterField.SetValue(fbwInstance, pitchFloor);
+                    }
+                    catch { }
+                }
+
+                // Gentle pitch-rate damper if instantaneous rate still exceeds hard ceiling (checks overshoot in 1-2 frames)
+                if (pullRateG > posHardG)
+                {
+                    float maxRate = (posHardG * 9.81f) / speed;
+                    float rateExcess = Mathf.Max(0f, signedPullRate - maxRate);
+                    float dampTorque = Mathf.Clamp(rateExcess * 4.5f, 0f, 2.2f);
+                    rb.AddTorque(refTr.right * dampTorque, ForceMode.Acceleration);
+                }
+            }
+            // Negative G envelope: prevent sudden outside-loop bunts past -3.5G
+            else if (pushRateG > 3.2f || (aeroG > 4.2f && (signedPullRate < -0.04f || signedAoa < -3.5f)))
+            {
+                float excess = Mathf.Clamp01(Mathf.Max((pushRateG - 3.2f) / 1.5f, (aeroG - 4.2f) / 1.8f));
+                float pitchCeil = Mathf.Lerp(0.18f, -0.08f, excess);
+
+                if (inputs.pitch > pitchCeil)
+                    inputs.pitch = pitchCeil;
+
+                if (fbwPitchAdjusterField != null && fbwInstance != null)
+                {
+                    try
+                    {
+                        float curAdj = (float)fbwPitchAdjusterField.GetValue(fbwInstance);
+                        if (curAdj > pitchCeil)
+                            fbwPitchAdjusterField.SetValue(fbwInstance, pitchCeil);
+                    }
+                    catch { }
+                }
+
+                if (pushRateG > 4.0f)
+                {
+                    float maxNegRate = (4.0f * 9.81f) / speed;
+                    float rateExcess = Mathf.Max(0f, -signedPullRate - maxNegRate);
+                    float dampTorque = Mathf.Clamp(rateExcess * 4.0f, 0f, 1.8f);
+                    rb.AddTorque(-refTr.right * dampTorque, ForceMode.Acceleration);
                 }
             }
         }
